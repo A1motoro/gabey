@@ -31,5 +31,5 @@ target-version = "py310"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.setuptools.package-data]
-"pbs.demo" = ["static/*.html", "static/*.css", "static/*.js"]
+"pbs.demo" = ["static/*.html", "static/*.css", "static/*.js", "scenes/waymo/*.json"]
 "pbs.data" = ["womd.desc"]

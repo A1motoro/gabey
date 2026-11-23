@@ -11,3 +11,15 @@
 .scenario-explanation{font-size:11px;color:var(--muted);line-height:1.5;margin:8px 0 0}
 
 .version-link{color:var(--green);margin-left:18px;text-underline-offset:3px}.apply-note{font-size:11px;color:var(--muted);line-height:1.5;margin:8px 0 0}
+
+.comparison-controls{display:grid;grid-template-columns:1.5fr repeat(5,minmax(0,1fr)) auto;align-items:end;gap:12px;margin:16px 0}
+.comparison-controls label{display:grid;gap:5px;color:var(--muted);font-size:12px}
+.comparison-controls select{width:100%;min-width:0;font-size:13px;height:36px;padding:5px 8px}
+.comparison-controls button{height:36px}
+#run-settings{display:block;margin-top:4px;color:var(--muted);font-size:11px}
+.action.soft_brake{background:#fff1d7;color:#805015;border-color:#e8c57c}
+.action.recover{background:#e7f4e8;color:#275b38;border-color:#b8d8bc}
+.comfort{padding:0 22px 12px;color:var(--muted);font-size:12px}
+.summary,.analysis,.view{min-width:0}.summary{overflow-x:auto}
+@media(max-width:1000px){.comparison-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.comparison-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.legend{flex-wrap:wrap}.comfort{padding-left:14px}}

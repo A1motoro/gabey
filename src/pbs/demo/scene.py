@@ -1,6 +1,9 @@
 """Data adapters keep dataset conventions out of the simulator and renderer."""
 
+import json
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -38,6 +41,7 @@ class DemoScene:
     source: dict = field(default_factory=dict)
     road_lines: list[np.ndarray] | None = None
     ego_reference: Trajectory | None = None
+    duration: float = 10.0
 
 
 class SceneAdapter(Protocol):
@@ -64,7 +68,7 @@ def resolve_config(config: dict) -> dict:
 class SyntheticCutInAdapter:
     def load(self, config: dict) -> DemoScene:
         params = resolve_config(config)
-        scenario = make_scenario("cut_in", **params, duration=10.0, v_ego=15.0)
+        scenario = make_scenario("cut_in", **params, duration=14.0, v_ego=15.0)
         length = scenario.ego_path[-1, 0]
         lines = [np.array([[-1000.0, y], [length + 1000.0, y]]) for y in (-1.75, 1.75, 5.25)]
         return DemoScene(
@@ -77,4 +81,48 @@ class SyntheticCutInAdapter:
                 "transforms": {"time_origin_s": 0, "units": "m, s, rad", "frame": "world +x"},
             },
             road_lines=lines,
+        )
+
+
+@lru_cache(maxsize=1)
+def waymo_catalog():
+    directory = Path(__file__).with_name("scenes") / "waymo"
+    return {
+        path.stem: json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(directory.glob("*.json"))
+    }
+
+
+class WaymoJsonAdapter:
+    """Load an offline scene by catalog ID, with recorded actors and separate ego reference."""
+
+    def __init__(self, scene_id: str):
+        self.scene_id = scene_id
+
+    def load(self, config: dict) -> DemoScene:
+        clip = waymo_catalog()[self.scene_id]
+
+        def trajectory(row):
+            arrays = {
+                key: np.asarray(row[key], dtype=float) for key in ("t", "x", "y", "v", "heading")
+            }
+            return Trajectory(
+                **arrays, agent_id=row["agent_id"], agent_type=row.get("agent_type", "vehicle")
+            )
+
+        scenario = Scenario(
+            tuple(clip["ego_start"]),
+            np.asarray(clip["ego_path"]),
+            [trajectory(a) for a in clip["agents"]],
+            dt=clip["dt"],
+            lane_width=clip["lane_width"],
+            kind="waymo",
+            params={"scene_id": self.scene_id, "duration": clip["duration"]},
+        )
+        return DemoScene(
+            scenario,
+            {**clip["source"], "label": clip["label"], "kind": "waymo"},
+            clip["road_lines"],
+            trajectory(clip["ego_reference"]),
+            clip["duration"],
         )

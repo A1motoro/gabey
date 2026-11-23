@@ -1,22 +1,31 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cut-in / Predictive Braking</title><link rel="stylesheet" href="/style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>L3 / Predictive Braking</title><link rel="stylesheet" href="/style.css"></head>
 <body>
 <main>
-<header><div><h1>See the cut-in. <span>Compare the response.</span></h1><p>Predictive Braking Simulator <span class="separator">/</span> AIE1903 <a class="version-link" href="/presentation">Presentation view</a></p></div><div class="header-note"><span class="live-dot"></span> CLOSED-LOOP EGO<br><small>Same scene. Two decisions.</small></div></header>
+<header><div><h1>Predictive braking <span>comparison</span></h1><p>Predictive Braking Simulator <span class="separator">/</span> AIE1903 <a class="version-link" href="/presentation">Presentation view</a></p></div></header>
+<section class="comparison-controls" aria-label="Comparison settings">
+<label>Scene<select id="scene_id" form="parameters"></select></label>
+<label>Left system<select id="left_system" form="parameters"></select></label>
+<label>Right system<select id="right_system" form="parameters"></select></label>
+<label>Braking policy<select id="policy" form="parameters"><option value="staged">L3 · Staged</option><option value="hysteresis">L2 · Hysteresis</option></select></label>
+<label>Footprint width<select id="vehicle_width" form="parameters"><option value="2">2.0 m</option><option value="2.5">2.5 m</option></select></label>
+<label>Observation noise<select id="noise_level" form="parameters"><option value="none">None</option><option value="low">Low</option><option value="medium">Medium</option></select></label>
+<button id="run" class="primary" type="submit" form="parameters">Run simulation</button>
+</section>
 <section class="workspace" aria-label="Simulation comparison">
-<div class="scene-bar"><div><strong id="scene-name">Standard cut-in</strong><span id="phase">Ready to simulate</span></div><label class="toggle"><input id="prediction" type="checkbox" checked> Show prediction</label></div>
+<div class="scene-bar"><div><strong id="scene-name">Standard cut-in</strong><span id="phase">Ready to simulate</span><span id="run-settings"></span></div><label class="toggle"><input id="prediction" type="checkbox" checked> Show prediction</label></div>
 <div class="views">
-<article class="view" id="reactive-view"><div class="view-heading"><div><h2 id="reactive-title">Reactive</h2><p id="reactive-status">First brake: — · panel t = 0.00 s</p></div><span class="action" id="reactive-action">CRUISE</span></div><canvas id="reactive-road" role="img" aria-label="Reactive vehicle and cut-in road animation"></canvas><div class="metrics" id="reactive-metrics"></div></article>
-<article class="view" id="cv-view"><div class="view-heading"><div><h2 id="cv-title">Predictive · CV</h2><p id="cv-status">First brake: — · panel t = 0.00 s</p></div><span class="action" id="cv-action">CRUISE</span></div><canvas id="cv-road" role="img" aria-label="Predictive CV vehicle and cut-in road animation"></canvas><div class="metrics" id="cv-metrics"></div></article>
+<article class="view" id="left-view"><div class="view-heading"><div><h2 id="left-title">Reactive</h2><p id="left-status">First brake: — · panel t = 0.00 s</p></div><span class="action" id="left-action">CRUISE</span></div><canvas id="left-road" role="img" aria-label="Reactive vehicle and cut-in road animation"></canvas><div class="metrics" id="left-metrics"></div><div class="comfort" id="left-comfort"></div></article>
+<article class="view" id="right-view"><div class="view-heading"><div><h2 id="right-title">Predictive · CV</h2><p id="right-status">First brake: — · panel t = 0.00 s</p></div><span class="action" id="right-action">CRUISE</span></div><canvas id="right-road" role="img" aria-label="Predictive CV vehicle and cut-in road animation"></canvas><div class="metrics" id="right-metrics"></div><div class="comfort" id="right-comfort"></div></article>
 </div>
-<div class="legend"><span><i class="swatch ego"></i>Ego</span><span><i class="swatch cutter"></i>Cut-in agent</span><span><i class="line-swatch"></i>Prediction · next 3 s</span><span class="legend-note">TTC — : no conflict within forecast horizon</span></div>
+<div class="legend"><span><i class="swatch ego"></i>Ego</span><span><i class="swatch cutter"></i>Observed vehicle</span><span><i class="line-swatch"></i>Forecast · next 3 s</span><span class="legend-note"><span id="sigma-legend" hidden>Shading · 1σ forecast uncertainty</span></span></div>
 <div class="playback"><div class="buttons"><button id="play" class="primary" disabled>Play</button><button id="replay" disabled>Replay</button><button id="step" disabled>Step +0.1 s</button></div><label class="scrubber"><span class="sr-only">Simulation time</span><input id="timeline" type="range" min="0" max="10" step="0.01" value="0" disabled></label><output id="clock">0.00 / 10.0 s</output><label class="speed"><span class="sr-only">Playback speed</span><select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label></div>
 </section>
 <section class="lower">
-<div class="analysis"><div class="section-heading"><h2>Response over time</h2><div class="chart-legend"><span class="reactive-key" id="reactive-legend">Reactive</span><span class="cv-key" id="cv-legend">Predictive · CV</span></div></div><canvas id="chart" role="img" aria-label="Ego speed in metres per second over simulation time"></canvas><div id="summary" class="summary" aria-live="polite">Play to the end to compare braking onset and clearance.</div></div>
-<form id="parameters"><div class="section-heading"><h2>Scenario controls</h2><span id="dirty" hidden>Unapplied changes</span></div><label class="preset">Preset<select id="preset"><option value="standard">Standard cut-in</option><option value="faster">Faster cutter · benign</option></select></label><div id="fields"></div><p id="scenario-explanation" class="scenario-explanation"></p><p class="apply-note">After changing parameters, click <strong>Run simulation</strong> to apply them.</p><div class="form-footer"><button class="primary" id="run" type="submit">Run simulation</button><span>Hysteresis: brake &lt; 2 s · release &gt; 3 s<br>Equality holds state · 6 m/s² braking</span></div><p id="error" role="alert" hidden></p></form>
+<div class="analysis"><div class="section-heading"><h2>Response over time</h2><div class="chart-legend"><span class="reactive-key" id="left-legend">Reactive</span><span class="cv-key" id="right-legend">Predictive · CV</span></div></div><canvas id="chart" role="img" aria-label="Ego speed in metres per second over simulation time"></canvas><div id="summary" class="summary" aria-live="polite">Play to the end to compare braking onset and clearance.</div></div>
+<form id="parameters"><div class="section-heading"><h2>Scenario details</h2><span id="dirty" hidden>Unapplied changes</span></div><div id="synthetic-settings"><label class="preset">Preset<select id="preset"><option value="standard">Standard cut-in</option><option value="faster">Faster cutter · benign</option></select></label><div id="fields"></div><p id="scenario-explanation" class="scenario-explanation"></p></div><p class="apply-note" id="scene-info"></p><p id="policy-note" class="apply-note"></p><p id="error" role="alert" hidden></p></form>
 </section>
-<footer><p id="source-note">Synthetic scenario · agent trajectory replay · closed-loop ego braking</p><p>2.5D illustration · 0.1 s decisions, interpolated motion · 5.0 m × 2.5 m vehicle footprints</p></footer>
+<footer><p id="source-note">Synthetic scenario · agent trajectory replay · closed-loop ego braking</p><p>2.5D replay · 0.1 s control interval</p></footer>
 </main><script src="/app.js" defer></script>
 </body></html>

@@ -115,9 +115,9 @@ data/             不入库（见「数据说明」）
 python examples/cut_in_demo.py
 ```
 
-在本地浏览器同步对比 Reactive 与 Predictive · CV，支持播放、逐帧、参数调整及结果摘要。
-原版入口 `/`；投屏增强版 `/presentation` 增加车间虚线/TTC、关键事件跳转和自动暂停。
-无需真实数据或前端构建工具。运行、测试、演示步骤以及真实数据/噪声扩展接口见
+在 `/presentation` 选择合成切入或三个内置 Waymo 片段，左右分别选择 Reactive、CV、CA、CTRV、LR 或 Oracle。
+浏览器默认使用 L3 分级制动和 2.0 m 车宽，可切换到 L2 或添加观测噪声。首刹与碰撞支持一键跳转。
+分析页 `/` 使用同一套仿真结果。启动时无需原始 Waymo 分片、GPU 或前端构建工具。详见
 [Demo 使用说明](docs/cut_in_demo.md)。
 
 ## 核心概念

@@ -1,23 +1,56 @@
 """Compute once in Python; present the actual decisions in any renderer."""
 
+from dataclasses import replace
+
 import numpy as np
 
-from pbs.demo.assessors import AssessorFactory, RecordingAssessor, make_demo_assessor
-from pbs.demo.scene import DEFAULTS, PRESETS, RANGES, SceneAdapter, SyntheticCutInAdapter
+from pbs.demo.assessors import AssessorFactory, RecordingAssessor, make_demo_assessor, system_label
+from pbs.demo.scene import (
+    DEFAULTS,
+    PRESETS,
+    RANGES,
+    SceneAdapter,
+    SyntheticCutInAdapter,
+    WaymoJsonAdapter,
+    waymo_catalog,
+)
 from pbs.eval.counterfactual import is_benign
 from pbs.eval.metrics import brake_activity, evaluate
 from pbs.sim.collision import VEHICLE_LENGTH, VEHICLE_WIDTH
-from pbs.sim.policy import HysteresisPolicy
+from pbs.sim.observation import GaussianObservationModel
+from pbs.sim.policy import HysteresisPolicy, StagedBrakingPolicy, is_braking_action
 from pbs.sim.simulator import run_sim
+from pbs.systems import SYSTEMS
 from pbs.utils import path_heading, state_at
 
 DURATION = 10.0
 HORIZON = 30
 
 
+NOISE_LEVELS = {
+    "none": None,
+    "low": dict(pos_std=0.10, heading_std=0.02, speed_std=0.15),
+    "medium": dict(pos_std=0.25, heading_std=0.05, speed_std=0.40),
+}
+OPTIONS = dict(
+    left_system="reactive",
+    right_system="cv",
+    scene_id="synthetic",
+    policy="hysteresis",
+    noise_level="none",
+    vehicle_width=VEHICLE_WIDTH,
+)
+
+
 def get_config():
     return {
         "defaults": DEFAULTS,
+        "systems": {key: system_label(key) for key in SYSTEMS},
+        "scenes": {
+            "synthetic": "Synthetic cut-in",
+            **{key: "Waymo · " + clip["label"] for key, clip in waymo_catalog().items()},
+        },
+        "ui_defaults": {**OPTIONS, "vehicle_width": 2.0, "policy": "staged"},
         "ranges": RANGES,
         "presets": PRESETS,
         "fixed": {
@@ -60,15 +93,55 @@ def simulate(
     Each side receives independent observation and timing models from factories.
     Only zero computation delay is supported; nonzero requests fail explicitly.
     """
-    scene = (adapter or SyntheticCutInAdapter()).load(config)
+    if not isinstance(config, dict):
+        raise ValueError("Parameters must be a JSON object.")
+    options = {key: config.get(key, default) for key, default in OPTIONS.items()}
+    choices = {
+        "left_system": SYSTEMS,
+        "right_system": SYSTEMS,
+        "policy": ("hysteresis", "staged"),
+        "noise_level": NOISE_LEVELS,
+        "scene_id": get_config()["scenes"],
+        "vehicle_width": (2.0, 2.5),
+    }
+    for key, allowed in choices.items():
+        if not isinstance(options[key], str | float | int) or options[key] not in allowed:
+            raise ValueError(f"Unknown {key}: {options[key]}")
+    params = {key: value for key, value in config.items() if key not in OPTIONS}
+    scene_id = options["scene_id"]
+    if adapter is None:
+        adapter = SyntheticCutInAdapter() if scene_id == "synthetic" else WaymoJsonAdapter(scene_id)
+        if scene_id != "synthetic" and params:
+            raise ValueError("Synthetic parameters only apply to the synthetic scene.")
+    scene = adapter.load(params)
+    systems = [options["left_system"], options["right_system"]]
+    policy = StagedBrakingPolicy if options["policy"] == "staged" else HysteresisPolicy
+    noise = NOISE_LEVELS[options["noise_level"]]
+    duration = scene.duration
+    if "oracle" in systems and scene.scenario.agents:
+        # Match both panels' end times and reserve a complete future for the last Oracle call.
+        last_truth = min(a.t[-1] for a in scene.scenario.agents)
+        dt = scene.scenario.dt
+        duration = min(duration, round(np.floor((last_truth + 1e-8) / dt) - HORIZON) * dt)
+        if duration <= 0:
+            raise ValueError("Insufficient recorded future for this Oracle comparison.")
     scenario = scene.scenario
     if not np.isclose(scenario.dt, 0.1):
         raise ValueError("Demo adapters must resample to dt=0.1 s.")
-    benign = bool(is_benign(scenario, duration=DURATION))
+    benign = bool(is_benign(scenario, duration=duration, vehicle_width=options["vehicle_width"]))
     result = {
         "version": 1,
         "params": scenario.params,
-        "fixed": get_config()["fixed"],
+        "comparison": systems,
+        "fixed": {
+            **get_config()["fixed"],
+            "policy": options["policy"],
+            "noise_level": options["noise_level"],
+            "vehicle_width_m": options["vehicle_width"],
+            "duration": duration,
+            "v_ego": scenario.ego_start[3],
+            "scene_duration": scene.duration,
+        },
         "source": scene.source,
         "road_lines": (
             [np.asarray(line).tolist() for line in scene.road_lines]
@@ -81,16 +154,19 @@ def simulate(
         "agents": [_track(a) for a in scenario.agents],
         "systems": {},
     }
-    for name in ("reactive", "cv"):
+    for name in dict.fromkeys(systems):
         bundle = assessor_factory(name)
         recorder = RecordingAssessor(bundle.assessor, bundle.predictor)
         model = observation_factory() if observation_factory else None
+        if model is None and noise is not None:
+            model = GaussianObservationModel(seed=0, **noise)
         timing = computation_delay_factory() if computation_delay_factory else None
         log = run_sim(
             scenario,
             recorder,
-            HysteresisPolicy(2.0, 3.0),
-            duration=DURATION,
+            policy(),
+            vehicle_width=options["vehicle_width"],
+            duration=duration,
             horizon=HORIZON,
             observation_model=model,
             computation_delay_model=timing,
@@ -107,9 +183,21 @@ def simulate(
         headings = [path_heading(scenario.ego_path, 0)] * len(log.t)
         for frame in recorder.frames:
             headings[int(round(frame["t"] / scenario.dt))] = frame["ego_heading"]
-        activity = brake_activity(log)
+        # M4's legacy metric entry points expect binary command labels.
+        metric_log = replace(
+            log, action=["brake" if is_braking_action(a) else "cruise" for a in log.action]
+        )
+        activity = brake_activity(metric_log)
+        until = duration if log.first_collision_t is None else log.first_collision_t
+        applied = (np.arange(len(log.t)) < log.executed_steps) & (log.t < until - 1e-9)
+        # A running maximum freezes at contact and ignores the terminal display row.
+        decel = np.maximum.accumulate(np.where(applied, np.maximum(-log.ego_a, 0), 0.0))
+        jerk_steps = np.abs(np.diff(log.ego_a, prepend=0.0)) / scenario.dt
+        jerk = np.maximum.accumulate(np.where(applied, jerk_steps, 0.0))
         summary = {
-            **evaluate(log, benign),
+            **evaluate(metric_log, benign),
+            "max_decel": float(decel[-1]),
+            "peak_jerk": float(jerk[-1]),
             "brake_count": activity["total_count"],
             "brake_duration_s": activity["total_duration_s"],
             "metrics_until_t": float(log.t[-1]),
@@ -162,6 +250,7 @@ def simulate(
             "trace": recorder.frames,
             "executed_steps": log.executed_steps,
             "braking": activity,
+            "comfort": {"max_decel": decel.tolist(), "peak_jerk": jerk.tolist()},
             "summary": {
                 k: (
                     None
@@ -171,7 +260,7 @@ def simulate(
                 for k, v in summary.items()
             },
         }
-    onsets = [result["systems"][s]["summary"]["brake_onset_t"] for s in ("reactive", "cv")]
+    onsets = [result["systems"][s]["summary"]["brake_onset_t"] for s in systems]
     result["lead_time_s"] = (
         float(onsets[0] - onsets[1]) if all(t is not None for t in onsets) else None
     )

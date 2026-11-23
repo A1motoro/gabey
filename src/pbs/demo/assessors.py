@@ -11,15 +11,22 @@ from typing import Protocol
 
 import numpy as np
 
-from pbs.prediction.constant import ConstantVelocityPredictor
-from pbs.risk.assessors import PredictiveAssessor, ReactiveAssessor, RiskAssessor
+from pbs.risk.assessors import RiskAssessor
+from pbs.systems import SYSTEMS, make_system
 
 
-class RecordedCV(ConstantVelocityPredictor):
+class RecordedPredictor:
+    """Delegate the assessor's single inference and retain the returned forecast."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
     def predict(self, history, horizon, dt):
-        forecast = super().predict(history, horizon, dt)
-        self.latest = forecast.copy()
-        return forecast
+        self.latest = self.inner.predict(history, horizon, dt)
+        return self.latest
 
 
 class RecordingAssessor(RiskAssessor):
@@ -35,6 +42,15 @@ class RecordingAssessor(RiskAssessor):
 
     def assess(self, ctx, history):
         estimate = self.inner.assess(ctx, history)
+        std = getattr(self.predictor, "latest_std", None)
+        if std is not None:
+            std = np.asarray(std, dtype=float)
+            if (
+                std.shape != self.predictor.latest.shape
+                or not np.isfinite(std).all()
+                or np.any(std < 0)
+            ):
+                raise ValueError("Forecast standard deviations must be finite nonnegative (H, 2).")
         self.frames.append(
             {
                 "t": float(ctx.t_now),
@@ -45,6 +61,7 @@ class RecordingAssessor(RiskAssessor):
                     "y": history.y.tolist(),
                 },
                 "predicted": self.predictor.latest.tolist() if self.predictor else [],
+                "predicted_std": std.tolist() if std is not None else None,
                 "considered": bool(estimate.considered),
                 "ttc": float(estimate.ttc) if np.isfinite(estimate.ttc) else None,
                 "ego_heading": float(ctx.ego_heading),
@@ -65,12 +82,24 @@ class AssessorBundle:
 
 
 def make_demo_assessor(name: str) -> AssessorBundle:
-    if name == "reactive":
-        return AssessorBundle(ReactiveAssessor(), "Reactive")
-    if name == "cv":
-        predictor = RecordedCV()
-        return AssessorBundle(PredictiveAssessor(predictor), "Predictive · CV", predictor)
-    raise ValueError(f"Unknown demo system: {name}")
+    if name not in SYSTEMS:
+        raise ValueError(f"Unknown demo system: {name}")
+    assessor = make_system(name)
+    predictor = getattr(assessor, "predictor", None)
+    if predictor is not None:
+        assessor.predictor = predictor = RecordedPredictor(predictor)
+    return AssessorBundle(assessor, system_label(name), predictor)
+
+
+def system_label(name):
+    return {
+        "reactive": "Reactive",
+        "cv": "Predictive · CV",
+        "oracle": "Oracle",
+        "nn_traj": "NN-Traj",
+        "nn": "NN-Lane",
+        "nn_ua": "NN-UA",
+    }.get(name, name.upper())
 
 
 AssessorFactory = Callable[[str], AssessorBundle]

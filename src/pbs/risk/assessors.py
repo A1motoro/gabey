@@ -130,7 +130,8 @@ class PredictiveAssessor(RiskAssessor):
         age = ctx.t_now - history.t[-1]
         if not np.isfinite(age) or age < -1e-9:
             raise ValueError("history cannot be newer than the risk context")
-        age = max(0.0, float(age))
+        # JSON timestamps and the simulated 10 Hz clock can differ by a few ulps.
+        age = 0.0 if age <= 1e-9 else float(age)
         extra = int(np.ceil(age / ctx.dt))
         forecast = self.predictor.predict(history, ctx.horizon + extra, ctx.dt)
         if forecast.shape != (ctx.horizon + extra, 2):
