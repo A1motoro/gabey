@@ -34,13 +34,17 @@ def test_oracle_and_staged_comparison_has_future_truth_and_matched_noise(scene_i
     assert result["comparison"] == ["ca", "oracle"]
     assert result["t"][-1] == expected_end
     assert min(a["t"][-1] for a in result["agents"]) >= expected_end + 3
+    assert (result["fixed"]["jerk_soft"], result["fixed"]["jerk_hard"]) == (5, 20)
     left, right = result["systems"].values()
     for a, b in zip(left["trace"], right["trace"], strict=True):
         assert a["observed"] == b["observed"]
         assert len(b["predicted"]) == 30
         assert a["predicted_std"] is None
     for side in (left, right):
-        assert side["summary"]["peak_jerk"] <= 10 + 1e-9
+        n = side["executed_steps"]
+        jerk = np.abs(np.diff(side["a"][:n], prepend=0)) / result["fixed"]["dt"]
+        limits = np.where(np.array(side["action"][:n]) == "hard_brake", 20, 5)
+        assert np.all(jerk <= limits + 1e-9)
         assert side["comfort"]["peak_jerk"][-1] == side["summary"]["peak_jerk"]
         assert side["comfort"]["max_decel"][-1] == side["summary"]["max_decel"]
         onset = side["summary"]["brake_onset_t"]

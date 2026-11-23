@@ -161,10 +161,20 @@ def simulate(
         if model is None and noise is not None:
             model = GaussianObservationModel(seed=0, **noise)
         timing = computation_delay_factory() if computation_delay_factory else None
+        controller = policy()
+        if isinstance(controller, StagedBrakingPolicy):
+            result["fixed"].update(
+                jerk_soft=controller.jerk_soft,
+                jerk_hard=controller.jerk_hard,
+                t_on_soft=controller.t_on_soft,
+                t_on_hard=controller.t_on_hard,
+                t_off_soft=controller.t_off_soft,
+                t_off_hard=controller.t_off_hard,
+            )
         log = run_sim(
             scenario,
             recorder,
-            policy(),
+            controller,
             vehicle_width=options["vehicle_width"],
             duration=duration,
             horizon=HORIZON,

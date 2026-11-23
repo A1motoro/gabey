@@ -56,7 +56,7 @@ async function run(){
     ...(fixed.duration < fixed.scene_duration ? ['Oracle comparison shortened to preserve recorded future'] : [])
   ].join(' · ');
   $('policy-note').textContent=fixed.policy==='staged'
-    ? 'Soft braking below 3.0 s · hard braking below 1.5 s · jerk limit 10 m/s³.'
+    ? `Soft brake < ${fixed.t_on_soft.toFixed(1)} s · release > ${fixed.t_off_soft.toFixed(1)} s. Hard brake < ${fixed.t_on_hard.toFixed(1)} s · release > ${fixed.t_off_hard.toFixed(1)} s. Jerk limits: comfort ${fixed.jerk_soft}, emergency ${fixed.jerk_hard} m/s³.`
     : 'Brake below 2.0 s · release above 3.0 s · braking magnitude 6 m/s².';
   for(const n of ['left','right']){
     const side=data.systems[n];
