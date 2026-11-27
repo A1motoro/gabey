@@ -3,6 +3,7 @@ import json
 import numpy as np
 import pytest
 
+from pbs.demo.assessors import make_demo_assessor
 from pbs.demo.scene import WaymoJsonAdapter
 from pbs.demo.service import get_config, simulate
 from pbs.prediction import ConstantVelocityPredictor
@@ -58,6 +59,27 @@ def test_turn_uses_measured_markings_curve_and_multiple_agents():
     assert len(scene.scenario.agents) == 3
     assert np.ptp(scene.scenario.ego_path[:41, 1]) > 3
     assert all(scene.ego_reference.agent_id != a.agent_id for a in scene.scenario.agents)
+
+
+def test_close_cut_in_road_covers_the_recorded_right_lane():
+    scene = WaymoJsonAdapter("waymo_close").load({})
+    right_edge, divider, left_edge = [line[0][1] for line in scene.road_lines]
+    target = scene.scenario.agents[0]
+    y = target.y[(target.t >= 0) & (target.t <= scene.duration)]
+    assert right_edge < y[0] < divider < scene.scenario.ego_start[1] < left_edge
+    assert np.all((right_edge < y) & (y < left_edge))
+
+
+def test_builtin_nn_ua_runs_on_turn_with_browser_defaults():
+    config = get_config()
+    assert config["systems"]["nn_ua"] == "NN-UA"
+    assert config["ui_defaults"]["right_system"] == "nn_ua"
+    assert make_demo_assessor("nn_ua").assessor.uncertainty_scale == 1.0
+    result = simulate({**config["ui_defaults"], "scene_id": "waymo_turn"})
+    assert result["comparison"] == ["reactive", "nn_ua"]
+    frames = result["systems"]["nn_ua"]["trace"]
+    assert {f["agent_id"] for f in frames} == {a["agent_id"] for a in result["agents"]}
+    assert all(f["predicted_std"] for f in frames)
 
 
 def test_registered_predictor_can_publish_per_agent_uncertainty(monkeypatch):

@@ -108,10 +108,12 @@ function drawRoad(name, k, f, panelTime) {
    for(const poly of data.road_lines)line(poly,'#d5d9ca',1.2);
    line(data.ego_path,'#8ac4bb',1.4,[3,5]);
  }else{
-   const upper=xy(0,lane*1.5)[1], lower=xy(0,-lane/2)[1];
+   const lines=data.road_lines?.length ? data.road_lines :
+     [-lane/2,lane/2,lane*1.5].map(y=>[[cx-1000,y],[cx+1000,y]]);
+   const offsets=lines.map(poly=>poly[0][1]);
+   const upper=xy(0,Math.max(...offsets))[1], lower=xy(0,Math.min(...offsets))[1];
    c.fillStyle='#434f4d';c.fillRect(0,upper,w,lower-upper);
-   const lines=data.road_lines??[-lane/2,lane/2,lane*1.5].map(y=>[[cx-1000,y],[cx+1000,y]]);
-   lines.forEach((poly,i)=>line(poly,'#e3e5d6',1.6,i===1?[12,12]:[]));
+   lines.forEach((poly,i)=>line(poly,'#e3e5d6',1.6,i>0 && i<lines.length-1?[12,12]:[]));
  }
  const frames=side.frames[k]||[];
  if($('prediction').checked){

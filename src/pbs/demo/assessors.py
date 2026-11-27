@@ -11,8 +11,24 @@ from typing import Protocol
 
 import numpy as np
 
-from pbs.risk.assessors import RiskAssessor
-from pbs.systems import SYSTEMS, make_system
+from pbs.prediction.neural import NeuralPredictor
+from pbs.risk.assessors import PredictiveAssessor, RiskAssessor
+from pbs.systems import SYSTEMS
+
+_NEURAL_SYSTEMS = {
+    "nn_traj": lambda: PredictiveAssessor(NeuralPredictor(use_lane=False), name="nn_traj"),
+    "nn": lambda: PredictiveAssessor(NeuralPredictor(use_lane=True), name="nn"),
+    "nn_ua": lambda: PredictiveAssessor(
+        NeuralPredictor(use_lane=True), uncertainty_scale=1.0, name="nn_ua"
+    ),
+}
+
+
+def demo_system_factories():
+    factories = SYSTEMS.copy()
+    for name, factory in _NEURAL_SYSTEMS.items():
+        factories.setdefault(name, factory)
+    return factories
 
 
 class RecordedPredictor:
@@ -82,9 +98,10 @@ class AssessorBundle:
 
 
 def make_demo_assessor(name: str) -> AssessorBundle:
-    if name not in SYSTEMS:
+    factory = demo_system_factories().get(name)
+    if factory is None:
         raise ValueError(f"Unknown demo system: {name}")
-    assessor = make_system(name)
+    assessor = factory()
     predictor = getattr(assessor, "predictor", None)
     if predictor is not None:
         assessor.predictor = predictor = RecordedPredictor(predictor)

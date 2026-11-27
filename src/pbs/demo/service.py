@@ -4,7 +4,13 @@ from dataclasses import replace
 
 import numpy as np
 
-from pbs.demo.assessors import AssessorFactory, RecordingAssessor, make_demo_assessor, system_label
+from pbs.demo.assessors import (
+    AssessorFactory,
+    RecordingAssessor,
+    demo_system_factories,
+    make_demo_assessor,
+    system_label,
+)
 from pbs.demo.scene import (
     DEFAULTS,
     PRESETS,
@@ -20,7 +26,6 @@ from pbs.sim.collision import VEHICLE_LENGTH, VEHICLE_WIDTH
 from pbs.sim.observation import GaussianObservationModel
 from pbs.sim.policy import HysteresisPolicy, StagedBrakingPolicy, is_braking_action
 from pbs.sim.simulator import run_sim
-from pbs.systems import SYSTEMS
 from pbs.utils import path_heading, state_at
 
 DURATION = 10.0
@@ -45,12 +50,14 @@ OPTIONS = dict(
 def get_config():
     return {
         "defaults": DEFAULTS,
-        "systems": {key: system_label(key) for key in SYSTEMS},
+        "systems": {key: system_label(key) for key in demo_system_factories()},
         "scenes": {
             "synthetic": "Synthetic cut-in",
             **{key: "Waymo · " + clip["label"] for key, clip in waymo_catalog().items()},
         },
-        "ui_defaults": {**OPTIONS, "vehicle_width": 2.0, "policy": "staged"},
+        "ui_defaults": {
+            **OPTIONS, "vehicle_width": 2.0, "policy": "staged", "right_system": "nn_ua"
+        },
         "ranges": RANGES,
         "presets": PRESETS,
         "fixed": {
@@ -96,12 +103,13 @@ def simulate(
     if not isinstance(config, dict):
         raise ValueError("Parameters must be a JSON object.")
     options = {key: config.get(key, default) for key, default in OPTIONS.items()}
+    catalog = get_config()
     choices = {
-        "left_system": SYSTEMS,
-        "right_system": SYSTEMS,
+        "left_system": catalog["systems"],
+        "right_system": catalog["systems"],
         "policy": ("hysteresis", "staged"),
         "noise_level": NOISE_LEVELS,
-        "scene_id": get_config()["scenes"],
+        "scene_id": catalog["scenes"],
         "vehicle_width": (2.0, 2.5),
     }
     for key, allowed in choices.items():
@@ -134,7 +142,7 @@ def simulate(
         "params": scenario.params,
         "comparison": systems,
         "fixed": {
-            **get_config()["fixed"],
+            **catalog["fixed"],
             "policy": options["policy"],
             "noise_level": options["noise_level"],
             "vehicle_width_m": options["vehicle_width"],
