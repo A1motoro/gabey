@@ -30,7 +30,7 @@ from pbs.sim.collision import (
     swept_min_distance,
 )
 from pbs.sim.observation import ObservationModel
-from pbs.sim.simulator import MissingObservationError, _validate, ego_rollout
+from pbs.sim.simulator import MissingObservationError, ego_rollout
 from pbs.types import RiskContext, Scenario, SimLog
 from pbs.utils import history_until, path_heading, path_point, state_at
 
@@ -113,9 +113,8 @@ class FollowerConfig:
 class StagedPolicyConfig:
     """L3 staged hysteresis + jerk-limited longitudinal braking specification.
 
-    ``a_recover`` defaults to ``0.0`` so cruising holds speed identically to
-    ``HysteresisPolicy`` (isolating staged braking + jerk limiting without
-    post-conflict re-acceleration); pass ``a_recover > 0`` to enable speed recovery.
+    After release, ``a_recover=1.5`` restores the initial cruising speed, as
+    specified in the L3 global guide. Set it to zero only for a no-recovery ablation.
     """
 
     t_on_hard: float = 1.5
@@ -124,7 +123,7 @@ class StagedPolicyConfig:
     t_off_soft: float = 3.5
     a_hard: float = 6.0  # m/s² magnitude
     a_soft: float = 2.5  # m/s² magnitude
-    a_recover: float = 0.0  # m/s²
+    a_recover: float = 1.5  # m/s²
     max_jerk: float = 10.0  # m/s³
 
     def __post_init__(self) -> None:
@@ -211,8 +210,6 @@ def _reconstruct_ego_profile(
     """Interpolate ``SimLog`` onto a fine grid preserving exact within-step stopping."""
     exec_steps = _validate_sim_log(log)
     t_coarse = np.asarray(log.t[: exec_steps + 1], dtype=float)
-    x_coarse = np.asarray(log.ego_x[: exec_steps + 1], dtype=float)
-    y_coarse = np.asarray(log.ego_y[: exec_steps + 1], dtype=float)
     v_coarse = np.maximum(0.0, np.asarray(log.ego_v[: exec_steps + 1], dtype=float))
     a_coarse = np.asarray(log.ego_a[: exec_steps + 1], dtype=float)
 
@@ -235,8 +232,15 @@ def _reconstruct_ego_profile(
     n_fine = max(1, int(math.ceil((t_end - t0) / substep_dt - 1e-12)))
     t_fine = np.linspace(t0, t_end, n_fine + 1)
 
-    chord_ds = np.hypot(np.diff(x_coarse), np.diff(y_coarse))
-    s_knots = np.concatenate(([0.0], np.cumsum(chord_ds)))
+    # SimLog has no path geometry. Integrate its executed longitudinal commands
+    # instead of endpoint chords, which cut across bends and undercount travel.
+    interval_ds = np.array([
+        _advance_continuous(float(v0), float(a), float(dt), v_cap=float(v1))[0]
+        for v0, v1, a, dt in zip(
+            v_coarse[:-1], v_coarse[1:], a_coarse[:-1], np.diff(t_coarse), strict=True
+        )
+    ])
+    s_knots = np.concatenate(([0.0], np.cumsum(interval_ds)))
 
     idx = np.clip(
         np.searchsorted(t_coarse, t_fine, side="right") - 1,
@@ -249,7 +253,7 @@ def _reconstruct_ego_profile(
     v0 = v_coarse[idx]
     v1 = v_coarse[idx + 1]
     a0 = a_coarse[idx]
-    total_ds = chord_ds[idx]
+    total_ds = interval_ds[idx]
 
     decel_mask = (a0 < -1e-12) & (v0 > 0.0)
     ego_s = np.empty_like(t_fine)
@@ -275,20 +279,22 @@ def _reconstruct_ego_profile(
     other_mask = ~decel_mask
     if np.any(other_mask):
         h_o = h[other_mask]
-        dt_o = dt_k[other_mask]
         v0_o = v0[other_mask]
         v1_o = v1[other_mask]
         a0_o = a0[other_mask]
-        ds_o = total_ds[other_mask]
-        frac = np.where(dt_o > 0.0, h_o / np.maximum(dt_o, 1e-12), 0.0)
-        kin_full = v0_o * dt_o + 0.5 * a0_o * dt_o * dt_o
-        ego_s[other_mask] = s0[other_mask] + np.where(
-            kin_full > 1e-12,
-            (ds_o / np.maximum(kin_full, 1e-12)) * (v0_o * h_o + 0.5 * a0_o * h_o * h_o),
-            frac * ds_o,
+        h_cap = np.full_like(h_o, np.inf)
+        accelerating = a0_o > 1e-12
+        h_cap[accelerating] = np.maximum(
+            0.0, (v1_o[accelerating] - v0_o[accelerating]) / a0_o[accelerating]
         )
-        ego_v[other_mask] = np.maximum(0.0, (1.0 - frac) * v0_o + frac * v1_o)
-        ego_a[other_mask] = a0_o
+        effective_h = np.minimum(h_o, h_cap)
+        speed = np.maximum(0.0, v0_o + a0_o * effective_h)
+        ego_s[other_mask] = (
+            s0[other_mask] + v0_o * effective_h + 0.5 * a0_o * effective_h**2
+            + speed * (h_o - effective_h)
+        )
+        ego_v[other_mask] = speed
+        ego_a[other_mask] = np.where(h_o < h_cap - 1e-12, a0_o, 0.0)
 
     return t_fine, ego_s, ego_v, ego_a
 
@@ -596,6 +602,72 @@ def _advance_continuous(
     return v * dt + 0.5 * a_cmd * dt * dt, v + a_cmd * dt
 
 
+def _validate_staged_inputs(scenario, duration, horizon, r_safe, latency, collision_dt):
+    """Validate extension inputs locally; do not depend on C's private validator."""
+    dt = _require_finite(scenario.dt, "scenario.dt")
+    duration = _require_finite(duration, "duration")
+    latency = _require_finite(latency, "latency")
+    collision_dt = _require_finite(collision_dt, "collision_dt")
+    lane_width = _require_finite(scenario.lane_width, "lane_width")
+    if min(dt, collision_dt, lane_width) <= 0:
+        raise ValueError("dt, collision_dt and lane_width must be positive.")
+    if r_safe is not None and _require_finite(r_safe, "r_safe") <= 0:
+        raise ValueError("r_safe must be positive in legacy circle mode.")
+    if duration < 0 or latency < 0:
+        raise ValueError("duration and latency must be nonnegative.")
+    if not isinstance(horizon, (int, np.integer)) or _is_bool(horizon) or horizon < 1:
+        raise ValueError("horizon must be a positive integer number of steps.")
+    steps = int(round(duration / dt))
+    if not np.isclose(steps * dt, duration, rtol=0, atol=1e-9):
+        raise ValueError("duration must be an integer multiple of scenario.dt.")
+    path = np.asarray(scenario.ego_path, dtype=float)
+    start = np.asarray(scenario.ego_start, dtype=float)
+    if path.ndim != 2 or path.shape[1] != 2 or len(path) < 2:
+        raise ValueError("ego_path must have shape (M, 2), M >= 2.")
+    if start.shape != (4,) or not np.all(np.isfinite(start)) or start[3] < 0:
+        raise ValueError("ego_start must be finite (x, y, heading, nonnegative speed).")
+    if not np.all(np.isfinite(path)) or np.any(np.linalg.norm(np.diff(path, axis=0), axis=1) == 0):
+        raise ValueError("ego_path must be finite and have no zero-length segments.")
+    if not np.allclose(start[:2], path[0], rtol=0, atol=1e-8):
+        raise ValueError("ego_start position must match ego_path[0].")
+    heading_error = np.arctan2(
+        np.sin(start[2] - path_heading(path, 0)), np.cos(start[2] - path_heading(path, 0))
+    )
+    if abs(heading_error) > 1e-6:
+        raise ValueError("ego_start heading must match the first path segment.")
+    ids = set()
+    for agent in scenario.agents:
+        arrays = [np.asarray(getattr(agent, key)) for key in ("t", "x", "y", "v", "heading")]
+        if any(a.ndim != 1 or not len(a) or not np.all(np.isfinite(a)) for a in arrays):
+            raise ValueError(f"Agent {agent.agent_id!r}: require nonempty finite 1-D arrays.")
+        if len({len(a) for a in arrays}) != 1 or np.any(np.diff(agent.t) <= 0):
+            raise ValueError(
+                f"Agent {agent.agent_id!r}: lengths must match and time must increase."
+            )
+        if not agent.agent_id or agent.agent_id in ids:
+            raise ValueError("Each agent must have a unique nonempty agent_id.")
+        ids.add(agent.agent_id)
+        if agent.t[0] > -latency + 1e-9:
+            raise MissingObservationError(
+                f"Agent {agent.agent_id!r}: provide history at or before {-latency:g} s."
+            )
+        if agent.t[-1] < duration - 1e-9:
+            raise ValueError(f"Agent {agent.agent_id!r}: truth must cover duration={duration}.")
+    return steps, path
+
+
+def _time_at_distance(v: float, a: float, distance: float, v_cap: float) -> float:
+    """Invert within-step motion, including the cruise phase after speed recovery."""
+    if abs(a) <= 1e-12:
+        return distance / v
+    if a > 0.0:
+        h_cap = max(0.0, (v_cap - v) / a)
+        d_cap = v * h_cap + 0.5 * a * h_cap**2
+        if distance >= d_cap:
+            return h_cap + (distance - d_cap) / v_cap
+    return 2.0 * distance / (v + math.sqrt(max(0.0, v * v + 2.0 * a * distance)))
+
+
 def rollout_staged_ego(
     scenario: Scenario,
     assessor: RiskAssessor,
@@ -615,8 +687,8 @@ def rollout_staged_ego(
     """
     cfg = StagedPolicyConfig() if staged is None else staged
     dt = float(scenario.dt)
-    steps, path = _validate(
-        scenario, duration, horizon, r_safe, latency, collision_dt, cfg.a_hard
+    steps, path = _validate_staged_inputs(
+        scenario, duration, horizon, r_safe, latency, collision_dt
     )
     n = steps + 1
     t = np.arange(n) * dt
@@ -732,13 +804,27 @@ def rollout_staged_ego(
             a_des = 0.0
 
         max_da = cfg.max_jerk * dt
+        if a_des > 0.0:
+            # Reserve enough speed headroom to ramp acceleration down to zero
+            # at the jerk limit, rather than abruptly dropping +1.5 to zero
+            # on reaching the cruising-speed cap.
+            headroom = max(0.0, v_target - v)
+            ramp_steps = max(1, int(math.ceil(
+                (math.sqrt(1.0 + 8.0 * headroom / (max_da * dt)) - 1.0) / 2.0
+            )))
+            recover_limit = (
+                headroom / dt + max_da * ramp_steps * (ramp_steps - 1) / 2.0
+            ) / ramp_steps
+            a_des = min(a_des, recover_limit)
         a_cmd = float(np.clip(a_des, prev_a - max_da, prev_a + max_da))
         if v <= 0.0 and a_cmd < 0.0:
             a_cmd = 0.0
         if v >= v_target - 1e-9 and a_cmd > 0.0:
             a_cmd = 0.0
 
-        action.append(act_label)
+        # Keep the frozen SimLog action vocabulary compatible with mainline
+        # evaluate()/brake_activity(). Stage strength remains visible in ego_a.
+        action.append("brake" if act_label in BRAKE_ACTIONS else "cruise")
         ego_a[k] = a_cmd
         prev_a = a_cmd
 
@@ -749,6 +835,12 @@ def rollout_staged_ego(
         offsets = list(np.linspace(0.0, dt, int(np.ceil(dt / collision_dt)) + 1))
         if a_cmd < 0.0 and 0.0 < v / (-a_cmd) < dt:
             offsets.append(v / (-a_cmd))
+        if a_cmd > 0.0 and 0.0 < (v_target - v) / a_cmd < dt:
+            offsets.append((v_target - v) / a_cmd)
+        for corner in path_distances[1:-1]:
+            distance = float(corner - s)
+            if 0.0 < distance < ds:
+                offsets.append(_time_at_distance(v, a_cmd, distance, v_target))
         before_contact = first_collision_t is None
         intervals = []
         for agent in scenario.agents:

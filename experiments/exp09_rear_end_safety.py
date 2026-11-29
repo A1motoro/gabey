@@ -728,6 +728,7 @@ def main(argv: list[str] | None = None) -> dict:
             "t_off_hard_s": staged_cfg.t_off_hard,
             "a_soft_mps2": staged_cfg.a_soft,
             "a_hard_mps2": staged_cfg.a_hard,
+            "a_recover_mps2": staged_cfg.a_recover,
             "max_jerk_mps3": staged_cfg.max_jerk,
         },
         "variants": variant_stats,

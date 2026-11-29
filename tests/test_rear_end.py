@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from pbs.data import make_scenario
+from pbs.eval.metrics import brake_activity, evaluate
 from pbs.eval.rear_end import (
     FollowerConfig,
     StagedPolicyConfig,
@@ -16,9 +20,10 @@ from pbs.eval.rear_end import (
 )
 from pbs.prediction import ConstantVelocityPredictor
 from pbs.risk import NullAssessor, PredictiveAssessor, ReactiveAssessor
+from pbs.risk.assessors import RiskAssessor
 from pbs.sim.policy import HysteresisPolicy, NeverBrakePolicy, TTCThresholdPolicy
 from pbs.sim.simulator import run_sim
-from pbs.types import Scenario, SimLog, Trajectory
+from pbs.types import RiskEstimate, Scenario, SimLog, Trajectory
 
 
 def _emergency_stop_log(
@@ -147,11 +152,12 @@ def test_reconstruct_ego_profile_is_smooth_across_step_boundaries():
     slog = rollout_staged_ego(
         scenario,
         PredictiveAssessor(ConstantVelocityPredictor()),
+        StagedPolicyConfig(a_recover=0.0),
         duration=10.0,
         horizon=40,
     )
     rlog = simulate_following_vehicle(slog, init_rear_gap=12.0, reaction_time=1.0)
-    # Since StagedPolicyConfig default has a_recover=0.0, ego_a <= 0 everywhere, so
+    # In the explicit no-recovery ablation, ego_a <= 0 everywhere, so
     # reconstructed 0.01 s speed must be monotonically non-increasing without boundary spikes.
     dv = np.diff(rlog.ego_v)
     assert np.all(dv <= 1e-9)
@@ -188,7 +194,97 @@ def test_input_simlog_is_not_mutated_and_curved_path_supported():
     assert np.array_equal(staged_log.ego_x, snapshot_x)
     assert np.array_equal(staged_log.ego_v, snapshot_v)
     assert rear.safe_both
-    assert rear.ego_s[-1] == pytest.approx(12.0 * 5.0, rel=1e-3)
+    assert rear.ego_s[-1] == pytest.approx(12.0 * 5.0, abs=1e-9)
+    assert np.allclose(rear.bumper_gap, 10.0, atol=1e-9)
+
+
+@pytest.mark.parametrize("collision_dt,speed,duration", [(1.0, 2.0, 1.0), (0.01, 200.0, 0.1)])
+def test_staged_corner_sweep_matches_mainline(collision_dt, speed, duration):
+    agent = Trajectory(
+        t=np.array([0.0, duration]), x=np.full(2, 0.5), y=np.full(2, 0.5),
+        v=np.zeros(2), heading=np.zeros(2), agent_id="corner_probe",
+    )
+    scenario = Scenario(
+        ego_start=(0.0, 0.0, 0.0, speed),
+        ego_path=np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1000.0]]),
+        agents=[agent], dt=duration,
+    )
+    kwargs = dict(duration=duration, horizon=1, r_safe=0.1, collision_dt=collision_dt)
+    baseline = run_sim(scenario, NullAssessor(), NeverBrakePolicy(), **kwargs)
+    staged = rollout_staged_ego(scenario, NullAssessor(), **kwargs)
+    assert not baseline.collision and not staged.collision
+    assert staged.min_dist == pytest.approx(0.5, abs=1e-9)
+    assert staged.min_dist == pytest.approx(baseline.min_dist, abs=1e-9)
+    rear = simulate_following_vehicle(staged)
+    assert rear.ego_s[-1] == pytest.approx(speed * duration, abs=1e-9)
+    assert np.allclose(rear.bumper_gap, 12.0, atol=1e-9)
+
+
+class _BrakeThenRelease(RiskAssessor):
+    def assess(self, ctx, history):
+        return RiskEstimate(ttc=1.0 if ctx.t_now < 1.0 else np.inf)
+
+
+def test_default_staged_recovery_and_mainline_brake_metrics():
+    scenario = make_scenario("cut_in", gap_d=100.0, rel_v=-2.0, duration=15.0)
+    log = rollout_staged_ego(scenario, _BrakeThenRelease(), duration=10.0)
+    cfg = StagedPolicyConfig()
+    assert cfg.a_recover == 1.5
+    assert set(log.action) == {"brake", "cruise"}
+    assert evaluate(log, benign=False)["brake_onset_t"] == pytest.approx(0.0)
+    activity = brake_activity(log)
+    assert activity["total_count"] == 1
+    assert activity["total_duration_s"] == pytest.approx(1.0)
+    assert np.max(log.ego_a) == pytest.approx(1.5)
+    assert np.max(log.ego_v) <= scenario.ego_start[3] + 1e-9
+    assert log.ego_v[-1] == pytest.approx(scenario.ego_start[3], abs=1e-9)
+    assert np.max(np.abs(np.diff(log.ego_a[:-1], prepend=0.0))) <= cfg.max_jerk * 0.1 + 1e-9
+    rear = simulate_following_vehicle(log, truncate_at_front_collision=False)
+    assert rear.ego_s[-1] == pytest.approx(log.ego_x[-1], abs=1e-9)
+    assert np.max(np.abs(np.diff(rear.ego_v))) <= cfg.a_hard * 0.01 + 1e-9
+
+
+@pytest.mark.parametrize("v,a,distance,v_cap,expected", [
+    (2.0, -2.0, 0.75, 2.0, 0.5),
+    (1.0, 2.0, 0.75, 3.0, 0.5),
+    (1.0, 2.0, 4.0, 3.0, 1.0 + 2.0 / 3.0),
+    (0.0, 2.0, 1.0, 3.0, 1.0),
+])
+def test_corner_time_includes_braking_acceleration_and_speed_cap(v, a, distance, v_cap, expected):
+    from pbs.eval.rear_end import _advance_continuous, _time_at_distance
+
+    offset = _time_at_distance(v, a, distance, v_cap)
+    assert offset == pytest.approx(expected)
+    assert _advance_continuous(v, a, offset, v_cap)[0] == pytest.approx(distance)
+
+
+def test_reconstruction_preserves_within_step_speed_cap():
+    from pbs.eval.rear_end import _reconstruct_ego_profile
+
+    log = SimLog(
+        t=np.array([0.0, 0.1]), ego_x=np.array([0.0, 0.1375]), ego_y=np.zeros(2),
+        ego_v=np.array([1.0, 1.5]), ego_a=np.array([10.0, 0.0]),
+        action=["cruise", "cruise"], ttc=np.full(2, np.inf), min_dist=100.0,
+        collision=False, executed_steps=1,
+    )
+    t, s, v, a = _reconstruct_ego_profile(log, 0.01)
+    expected_v = np.minimum(1.0 + 10.0 * t, 1.5)
+    h = np.minimum(t, 0.05)
+    expected_s = h + 5.0 * h**2 + 1.5 * np.maximum(0.0, t - 0.05)
+    assert np.allclose(v, expected_v, atol=1e-12)
+    assert np.allclose(s, expected_s, atol=1e-12)
+    assert np.all(a[t >= 0.05] == 0.0)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"duration": 0.15}, {"duration": -1.0}, {"duration": float("nan")},
+    {"horizon": True}, {"horizon": 0}, {"latency": -0.1},
+    {"r_safe": 0.0}, {"collision_dt": 0.0},
+])
+def test_staged_rollout_rejects_invalid_simulation_parameters(kwargs):
+    scenario = make_scenario("cut_in")
+    with pytest.raises(ValueError):
+        rollout_staged_ego(scenario, NullAssessor(), **kwargs)
 
 
 def test_front_collision_truncation_handles_zero_and_midstep_contacts():
@@ -395,6 +491,7 @@ def test_exp09_quick_end_to_end(tmp_path, monkeypatch):
     summary = exp09.main(["--quick"])
     assert summary["quick"] is True
     assert summary["n_dangerous"] > 0
+    assert summary["staged_policy"]["a_recover_mps2"] == 1.5
     assert (fig_dir / "exp09_bidirectional_outcomes.png").is_file()
     assert (fig_dir / "exp09_rear_safety_boundary.png").is_file()
     assert (fig_dir / "exp09_sandwich_timeline.png").is_file()
@@ -406,4 +503,44 @@ def test_exp09_quick_end_to_end(tmp_path, monkeypatch):
         v["nn_ua_staged"]["dangerous_safe_both_rate"]
         >= v["reactive_binary"]["dangerous_safe_both_rate"]
     )
+
+
+def test_validation_report_matches_frozen_full_experiment():
+    """Keep published rounded results tied to the reviewed full-run evidence."""
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    summary = json.loads((docs / "rear_end_summary.json").read_text(encoding="utf-8"))
+    report = (docs / "rear_end_validation.md").read_text(encoding="utf-8")
+    assert summary["quick"] is False
+    assert summary["n_total_scenarios"] == 89
+    assert summary["n_dangerous"] == 63
+    assert summary["n_benign"] == 25
+    cfg = StagedPolicyConfig()
+    for key, attr in {
+        "t_on_soft_s": "t_on_soft", "t_off_soft_s": "t_off_soft",
+        "t_on_hard_s": "t_on_hard", "t_off_hard_s": "t_off_hard",
+        "a_soft_mps2": "a_soft", "a_hard_mps2": "a_hard",
+        "a_recover_mps2": "a_recover", "max_jerk_mps3": "max_jerk",
+    }.items():
+        assert summary["staged_policy"][key] == getattr(cfg, attr)
+    for stats in summary["variants"].values():
+        cells = [
+            f"`{stats['label']}`",
+            f"{stats['dangerous_front_collision_rate']:.1%}",
+            f"{stats['dangerous_front_saved_rear_hit_rate']:.1%}",
+            f"{stats['dangerous_safe_both_rate']:.1%}",
+            f"{stats['dangerous_safe_both_rate_idm']:.1%}",
+            f"{stats['mean_ego_peak_jerk_mps3']:.1f}",
+            f"{stats['rear_plane_50pct_safe_area']:.1%}",
+        ]
+        assert "| " + " | ".join(cells) + " |" in report
+        rates = [stats[k] for k in (
+            "dangerous_front_collision_rate", "dangerous_front_saved_rear_hit_rate",
+            "dangerous_safe_both_rate",
+        )]
+        assert sum(rates) == pytest.approx(1.0)
+        for rate in rates:
+            assert rate * 63 == pytest.approx(round(rate * 63))
+    for key, stats in summary["waymo_dangerous_case"].items():
+        label = summary["variants"][key]["label"]
+        assert f"| `{label}` | {stats['plane_safe_both_area']:.1%} |" in report
 
