@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pbs.demo.assessors import make_demo_assessor
-from pbs.demo.scene import WaymoJsonAdapter
+from pbs.demo.scene import PRESETS, SyntheticCutInAdapter, WaymoJsonAdapter
 from pbs.demo.service import get_config, simulate
 from pbs.prediction import ConstantVelocityPredictor
 from pbs.risk import PredictiveAssessor
@@ -61,13 +61,30 @@ def test_turn_uses_measured_markings_curve_and_multiple_agents():
     assert all(scene.ego_reference.agent_id != a.agent_id for a in scene.scenario.agents)
 
 
-def test_close_cut_in_road_covers_the_recorded_right_lane():
-    scene = WaymoJsonAdapter("waymo_close").load({})
-    right_edge, divider, left_edge = [line[0][1] for line in scene.road_lines]
+@pytest.mark.parametrize(
+    "scene_id,preset,approach",
+    [
+        *(("synthetic", p, 1) for p in PRESETS),
+        ("waymo_close", None, -1),
+        ("waymo_merge", None, 1),
+    ],
+)
+def test_straight_road_covers_the_target_footprint_throughout_replay(scene_id, preset, approach):
+    if preset is None:
+        scene = WaymoJsonAdapter(scene_id).load({})
+    else:
+        scene = SyntheticCutInAdapter().load(PRESETS[preset]["params"])
+    lower, divider, upper = sorted(line[0][1] for line in scene.road_lines)
     target = scene.scenario.agents[0]
-    y = target.y[(target.t >= 0) & (target.t <= scene.duration)]
-    assert right_edge < y[0] < divider < scene.scenario.ego_start[1] < left_edge
-    assert np.all((right_edge < y) & (y < left_edge))
+    times = np.arange(round(scene.duration * 100) + 1) / 100
+    y = np.interp(times, target.t, target.y)
+    yaw = np.interp(times, target.t, target.heading)
+    assert (y[0] - divider) * approach > 0
+    assert (scene.scenario.ego_start[1] - divider) * approach < 0
+    # Lateral extent of the rotated 5 m car with the wider of the two UI widths.
+    half_span = 2.5 * np.abs(np.sin(yaw)) + 1.25 * np.abs(np.cos(yaw))
+    assert np.all(y - half_span >= lower)
+    assert np.all(y + half_span <= upper)
 
 
 def test_builtin_nn_ua_runs_on_turn_with_browser_defaults():
@@ -80,6 +97,20 @@ def test_builtin_nn_ua_runs_on_turn_with_browser_defaults():
     frames = result["systems"]["nn_ua"]["trace"]
     assert {f["agent_id"] for f in frames} == {a["agent_id"] for a in result["agents"]}
     assert all(f["predicted_std"] for f in frames)
+
+
+def test_nn_ua_displays_the_inflated_target_boxes_beside_nn_lane():
+    result = simulate({"scene_id": "waymo_turn", "left_system": "nn", "right_system": "nn_ua"})
+    assert all(not f["forecast_boxes"] for f in result["systems"]["nn"]["trace"])
+    fixed = result["fixed"]
+    for frame in result["systems"]["nn_ua"]["trace"]:
+        assert [box["step"] for box in frame["forecast_boxes"]] == [10, 20, 30]
+        for box in frame["forecast_boxes"]:
+            i = box["step"] - 1
+            lon, lat = frame["predicted_std"][i]
+            assert box["length"] == pytest.approx(fixed["vehicle_length_m"] + 2 * min(lon, 1.5))
+            assert box["width"] == pytest.approx(fixed["vehicle_width_m"] + 2 * min(lat, 1.5))
+            assert np.isfinite(box["heading"])
 
 
 def test_registered_predictor_can_publish_per_agent_uncertainty(monkeypatch):

@@ -65,7 +65,8 @@ async function run(){
     side.frames=Array.from({length:data.t.length},()=>[]);
     for(const frame of side.trace)side.frames[Math.round(frame.t/data.fixed.dt)].push(frame);
   }
-  $('sigma-legend').hidden=!Object.values(data.systems).some(s=>s.trace.some(f=>f.predicted_std));
+  data.hasStd=Object.values(data.systems).some(s=>s.trace.some(f=>f.predicted_std));
+  data.hasBoxes=Object.values(data.systems).some(s=>s.trace.some(f=>f.forecast_boxes?.length));
   window.demoPresentation?.onData(data);
  }catch(error){$('error').textContent=error.message+' Adjust parameters or retry.';$('error').hidden=false;}
  finally{for(const el of $('parameters').elements)el.disabled=false;busy=false;$('run').textContent='Run simulation';$('run').disabled=false;for(const id of ['play','replay','step','timeline'])$(id).disabled=!data;window.demoPresentation?.setLoading(false);render();}
@@ -93,6 +94,17 @@ function drawRoad(name, k, f, panelTime) {
  const both=other.first_collision_t==null || panelTime<=other.first_collision_t;
  const otherEgo=both?position(data.t,other,panelTime):ego;
  const cx=(ego[0]+otherEgo[0])/2, points=[ego,otherEgo,...cars];
+ if($('prediction').checked && data.hasBoxes){
+   for(const panel of Object.values(data.systems)){
+     for(const frame of panel.frames[k]||[]){
+       for(const box of frame.forecast_boxes||[]){
+         const [x,y]=frame.predicted[box.step-1];
+         const radius=Math.hypot(box.length,box.width)/2;
+         points.push([x-radius,y-radius],[x+radius,y+radius]);
+       }
+     }
+   }
+ }
  const xs=points.map(p=>p[0]-cx), ys=points.map(p=>p[1]);
  const ymin=Math.min(...ys), ymax=Math.max(...ys);
  const scale=Math.min(w/28, (h-65)/(ymax-ymin+9),
@@ -123,14 +135,23 @@ function drawRoad(name, k, f, panelTime) {
      if(frame.predicted_std){
        frame.predicted.forEach((point,i)=>{
          if(i%5!==4 && i!==frame.predicted.length-1)return;
-         const prev=i?frame.predicted[i-1]:origin;
          const [lon,lat]=frame.predicted_std[i];
-         const angle=-Math.atan2(point[1]-prev[1],point[0]-prev[0]);
+         const angle=-frame.observed.heading_last;
          c.beginPath();c.ellipse(...xy(...point),lon*scale,lat*scale,angle,0,Math.PI*2);
          c.fillStyle='rgba(249,190,110,.27)';c.fill();
        });
      }
      line([origin,...frame.predicted],'#ffd18a',2,[5,5]);
+     for(const box of frame.forecast_boxes||[]){
+       const [x,y]=xy(...frame.predicted[box.step-1]);
+       const length=box.length*scale, width=box.width*scale;
+       c.save();c.translate(x,y);c.rotate(-box.heading);
+       c.setLineDash([4,3]);
+       c.strokeStyle='#75421d';c.lineWidth=2.5;
+       c.strokeRect(-length/2,-width/2,length,width);
+       c.strokeStyle='#ffd099';c.lineWidth=1;
+       c.strokeRect(-length/2,-width/2,length,width);c.restore();
+     }
    }
  }
  const hit=side.first_collision_t!=null && panelTime>=side.first_collision_t;
@@ -169,6 +190,8 @@ function drawChart(k){
 }
 function render(){
  if(!data)return;
+ $('sigma-legend').hidden=!$('prediction').checked || !data.hasStd;
+ $('ua-legend').hidden=!$('prediction').checked || !data.hasBoxes;
  const k=Math.min(Math.floor(time/data.fixed.dt+1e-8),data.t.length-1);
  for(const n of['left','right']){
    const s=data.systems[n],panelTime=Math.min(time,s.first_collision_t??endTime()),hit=s.first_collision_t!=null&&time>=s.first_collision_t;

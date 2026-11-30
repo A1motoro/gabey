@@ -93,6 +93,20 @@ def waymo_catalog():
     }
 
 
+def _schematic_lanes(scenario: Scenario, duration: float) -> list[np.ndarray]:
+    """Draw parallel lanes occupied during replay in the straight ego-aligned frame."""
+    width = scenario.lane_width
+    first = last = 0  # Always include the ego lane.
+    for agent in scenario.agents:
+        offsets = agent.y[(agent.t >= 0) & (agent.t <= duration)]
+        if offsets.size:
+            indices = np.floor(offsets / width + 0.5).astype(int)
+            first = min(first, int(indices.min()))
+            last = max(last, int(indices.max()))
+    edges = (np.arange(first, last + 2) - 0.5) * width
+    return [np.array([[-1000.0, y], [1000.0, y]]) for y in edges]
+
+
 class WaymoJsonAdapter:
     """Load an offline scene by catalog ID, with recorded actors and separate ego reference."""
 
@@ -119,10 +133,13 @@ class WaymoJsonAdapter:
             kind="waymo",
             params={"scene_id": self.scene_id, "duration": clip["duration"]},
         )
+        road_lines = clip["road_lines"]
+        if road_lines is None and clip["source"]["road_kind"] == "schematic lanes":
+            road_lines = _schematic_lanes(scenario, clip["duration"])
         return DemoScene(
             scenario,
             {**clip["source"], "label": clip["label"], "kind": "waymo"},
-            clip["road_lines"],
+            road_lines,
             trajectory(clip["ego_reference"]),
             clip["duration"],
         )

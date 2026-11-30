@@ -12,7 +12,8 @@ from typing import Protocol
 import numpy as np
 
 from pbs.prediction.neural import NeuralPredictor
-from pbs.risk.assessors import PredictiveAssessor, RiskAssessor
+from pbs.risk.assessors import PredictiveAssessor, RiskAssessor, uncertainty_padding
+from pbs.risk.ttc import forecast_headings
 from pbs.systems import SYSTEMS
 
 _NEURAL_SYSTEMS = {
@@ -67,6 +68,24 @@ class RecordingAssessor(RiskAssessor):
                 or np.any(std < 0)
             ):
                 raise ValueError("Forecast standard deviations must be finite nonnegative (H, 2).")
+        boxes = []
+        scale = getattr(self.inner, "uncertainty_scale", 0.0)
+        if std is not None and scale > 0 and history.agent_type == "vehicle" and ctx.r_safe is None:
+            points = self.predictor.latest
+            origin = [history.x[-1], history.y[-1]]
+            headings = forecast_headings(points, origin, history.heading[-1])
+            # Demo scenes sample at 10 Hz. Show the discrete TTC footprints at whole seconds.
+            stride = round(1 / ctx.dt)
+            for i in range(stride - 1, len(points), stride):
+                length_pad, width_pad = uncertainty_padding(std[i], scale)
+                boxes.append(
+                    {
+                        "step": i + 1,
+                        "heading": float(headings[i]),
+                        "length": float(ctx.vehicle_length + length_pad),
+                        "width": float(ctx.vehicle_width + width_pad),
+                    }
+                )
         self.frames.append(
             {
                 "t": float(ctx.t_now),
@@ -75,9 +94,11 @@ class RecordingAssessor(RiskAssessor):
                     "t": history.t.tolist(),
                     "x": history.x.tolist(),
                     "y": history.y.tolist(),
+                    "heading_last": float(history.heading[-1]),
                 },
                 "predicted": self.predictor.latest.tolist() if self.predictor else [],
                 "predicted_std": std.tolist() if std is not None else None,
+                "forecast_boxes": boxes,
                 "considered": bool(estimate.considered),
                 "ttc": float(estimate.ttc) if np.isfinite(estimate.ttc) else None,
                 "ego_heading": float(ctx.ego_heading),

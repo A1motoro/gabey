@@ -9,7 +9,7 @@ L3 状态由当前 TTC 和上一步动作共同决定。TTC 低于 3.0 s 进入�
 1. **分级制动**。打开 `/presentation`，在合成场景中点击某一侧的 first brake。状态显示当前控制指令，Max decel 和 Peak jerk 分别显示截至面板时刻的最大减速度与加速度变化率。碰撞后该面板冻结。
 2. **真实切入**。选 **Waymo · Close cut-in** 或 **Adjacent merge**。两者来自仓库自带的 Waymo 单目标回放，使用锚点处的直线自车路径和示意车道。普通系统播放 6 秒；任一侧选 Oracle 时，两侧都播放前 3 秒，给末帧留足 3 秒实测未来。
 3. **真实转弯**。选 **Waymo · Intersection turn**、左侧 CA、右侧 Oracle、Low 噪声，运行后可跳到 1.20 s 的 CA 首刹。这段回放显示三辆周车、实测道路标线和随路径转弯的自车。选自验证分片 00000 的第 14 条记录（从 0 计），场景 ID 为 `8fa546cd99cdfcd5`。4 秒播放区间之后仍有实测未来供 Oracle 使用。自车路径取自记录并按末端切线延长，车道宽度为建模参数。
-4. **配对比较**。两侧使用同一档位和种子，各自独立运行。切换 **Full process** 可连续播放到场景终点。橙色虚线为所选预测器实际给出的轨迹；只有预测器返回纵、横向标准差时才显示 1σ 椭圆。左右两侧均可选择 Reactive、CV、CA、CTRV、LR、Oracle、NN-Traj、NN-Lane 或 NN-UA。
+4. **配对比较**。两侧使用同一档位和种子，各自独立运行。切换 **Full process** 可连续播放到场景终点。橙色虚线为所选预测器实际给出的轨迹；只有预测器返回纵、横向标准差时才显示 1σ 椭圆。选择 NN-UA 时，橙色虚线框标出预测第 1、2、3 秒用于 TTC 检测的目标车轮廓，长宽已包含该步的不确定度裕量。关闭预测显示可收起这些标记。左右两侧均可选择 Reactive、CV、CA、CTRV、LR、Oracle、NN-Traj、NN-Lane 或 NN-UA。
 
 Python 调用可显式传入 `scene_id`、`left_system`、`right_system`、`policy`、`vehicle_width` 和 `noise_level`。
 旧调用 `simulate({})` 沿用合成场景、Reactive/CV、L2 滞回、2.5 m 车宽。以下旧版演示的具体时刻和数值均采用这套 L2 配置。
