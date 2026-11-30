@@ -103,7 +103,7 @@ src/pbs/
   demo/           本地浏览器单场景多系统对比
 experiments/      一个实验一个脚本，产出 outputs/figures/
 tests/            pytest
-docs/             interfaces / scenarios / d-baseline / ai_disclosure / contributions
+docs/             interfaces / scenarios / d-baseline / results / reproducibility / ai_disclosure / contributions
 data/             不入库（见「数据说明」）
 ```
 
@@ -124,7 +124,7 @@ python examples/cut_in_demo.py
 
 - **TTC (time-to-collision)**：在预测时域内，ego 与 agent 的预测车身首次发生面积重叠 的时间；无冲突为 `inf`。
 - **Reactive vs Predictive**：Reactive 只看本车道内目标的纵向接近；Predictive 外推所有目标的 2D（含横向）运动。两者之差 = 提前察觉切入的 **lead time**。
-- **Counterfactual false brake**：同一场景下若"永不刹车"也不会碰撞，则该场景 benign，其中任何刹车都是误报。
+- **Counterfactual false brake**：D 的 L2 比较里，无制动在 19 s 内不碰撞的场景是 benign，其中前 15 s 内的刹车是误报；15 s 内碰撞的是 dangerous。介于两者之间的 late contact 不进入这两个比率。
 - **Receding horizon**：每个仿真步都重新预测，不复用上一步结果。
 - **Log replay**：agent 按日志轨迹回放，不响应 ego；ego 自主仿真，因此能响应刹车决策。
 - **ADE / FDE**：预测轨迹与真值的平均 / 终点位移误差。
@@ -157,7 +157,7 @@ A 的 M1 场景基线：运行 `python experiments/exp00_scenarios.py` 后，`ou
 | `exp00_lateral_accel.png` | quintic 的 y/ẏ/ÿ + 横向加速度过滤（最短换道时长 2.60 s） |
 | `exp00_danger_map.png` | 96 个场景的 no-braking danger map（四边界图的底板） |
 
-四边界、trade-off 和 lead time 的 `--quick` 结果见 [D 的评估说明](docs/d-baseline.md) §9。
+四边界、trade-off 和 lead time 的 `--quick` 结果见 [D 的评估说明](docs/d-baseline.md) §9；按 claim → evidence → limitation 写的结果与局限见 [docs/results.md](docs/results.md)，复现步骤见 [docs/reproducibility.md](docs/reproducibility.md)。
 
 ## Limitations
 
@@ -194,6 +194,10 @@ A 的 M1 场景基线：运行 `python experiments/exp00_scenarios.py` 后，`ou
 - **Waymo Open Motion v1.2 validation**（L3）：本机原始分片在 `waymo/v1.2/validation/`，
   不入 git；仓库内 `tests/fixtures/` 的 12 个真实 NPZ 快照可独立复现，不需要 TensorFlow 或原始分片。
   nuScenes 的历史 loader 占位接口保留兼容。
+
+课程 toy CSV 不入 git；缺少这些文件时，两项外部数据集成测试会明确跳过。
+自包含 CSV 单元测试和真实 NPZ 测试仍然运行。`[womd]` 额外依赖只用于原始读取/CRC 测试。
+实际测试计数与环境说明见 [当前状态](docs/status.md)。
 
 ### A 的 L3 真实数据交付
 
