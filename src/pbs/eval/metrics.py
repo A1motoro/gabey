@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from pbs.sim.policy import is_braking_action
 from pbs.types import SimLog
 
 
@@ -28,13 +29,13 @@ def brake_activity(log: SimLog) -> dict:
     counts, durations, episodes = [], [], []
     dt = float(log.t[-1] - log.t[-2]) if len(log.t) > 1 else 0.0
     for k, t in enumerate(log.t):
-        if k and k - 1 < end and log.action[k - 1] == "brake":
+        if k and k - 1 < end and is_braking_action(log.action[k - 1]):
             elapsed += float(t - log.t[k - 1])
         if k < end:
-            if log.action[k] == "brake" and start is None:
+            if is_braking_action(log.action[k]) and start is None:
                 start = float(t)
                 count += 1
-            elif log.action[k] != "brake" and start is not None:
+            elif not is_braking_action(log.action[k]) and start is not None:
                 episodes.append(
                     {
                         "start_t": start,
@@ -72,7 +73,7 @@ def evaluate(log: SimLog, benign: bool, decision_end: float | None = None) -> di
         (
             ti
             for ti, a in zip(log.t[:end], log.action[:end], strict=True)
-            if a == "brake" and (contact is None or ti < contact - 1e-9)
+            if is_braking_action(a) and (contact is None or ti < contact - 1e-9)
         ),
         None,
     )
