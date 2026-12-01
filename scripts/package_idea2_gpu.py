@@ -25,10 +25,12 @@ def main():
             "docs/idea2_validation.md",
             "docs/interfaces.md",
             "docs/extension_ideas_steelman.md",
+            "docs/gpu_extension_ideas.md",
             "scripts/run_idea2_gpu.py",
             "scripts/verify_idea2.py",
         )
     )
+    files.extend(p for p in (root / "outputs/logs/idea2-validation").glob("*") if p.is_file())
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         for path in sorted(set(files)):
             archive.write(path, Path("gabey") / path.relative_to(root))

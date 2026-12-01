@@ -32,6 +32,13 @@ LiDAR 半遮挡误刹没有解决，服务器延迟未达到原定 0.5ms 目标�
 训练配置和回验 JSON 在 `outputs/logs/idea2-validation/`，图在
 `outputs/figures/idea2_uncertainty.png`。可直接显式传这个权重路径给 `EnsemblePredictor`。
 
+PR #27 审阅后补充 `model_manifest.json`：先对完整运行重新验收，再从原始
+`members/member_XX.npz` 导出每成员数组指纹，并关联原成员文件 SHA-256。
+集成模型的文件 SHA-256 为
+`f8f4a8b52084fb1a5c3e3f28eb05b9cb12cd57ea620d1311dc246474a4602056`。
+`python scripts/verify_idea2.py --compact` 可从干净克隆核对该模型、十组成员数组
+和精简证据；不依赖被 ignore 的完整运行目录，不重新认证训练执行或完整时间线。
+
 ## 验证集精度与校准
 
 下表的 M=1 是本次 member_00，不能解释成已入库旧默认模型的比较。
@@ -122,3 +129,27 @@ Python 为 `/tmp/miniconda3-idea2-check/bin/python`。
 和说明案例不混入主分母。未发现需要修改现有架构的缺陷。
 本机完整回归 **613 passed / 1 skipped**（123.73s），Ruff 与差异空白检查通过。
 人工理解、独立组员审阅和课程答辩仍由团队完成，未声称已人工验收。
+
+## PR #27 审阅后本地修订
+
+针对 A1motoro 对 `ef4a8e6482aa626e13e372236c0e063a5ec564fa` 的审阅：
+
+- 新增 `tests/test_ensemble_artifact.py`，直接加载入库真实模型，固定模型哈希、
+  十成员 h256 架构、组件形状、有限值、独立成员矩及总方差；不再只测合成权重。
+- 新增只读精简验收及原始成员数组清单，补充 LF/CRLF 可移植性和被篡改时拒绝的测试。
+  模型加载/分解与精简验收无需 torch 或完整结果 ZIP。
+- 所有快速推理示例统一为入库模型路径；重新训练的 `outputs/idea2/` 路径另作说明。
+  明示模型约 12.15MB 及安装包体积代价，保留离线可直接推理的交付方式。
+- `status.md` 补齐 #17/#22/#23/#24 已合入状态，并标明 Idea2 尚待团队批准。
+  恢复共享加码文档原方案，后续 GPU 方案移至 `gpu_extension_ideas.md`。
+- 修订后的全回归 **618 passed / 1 skipped**（125.79s），集成/验收专项 **28 passed**。
+  这是作者侧本机验证记录，不替代组员独立复核，未新增 CI 或声称 PR 已批准。
+
+另将审阅锁定的原始 SHA `ef4a8e6482aa626e13e372236c0e063a5ec564fa` 用 Git archive
+展开为独立干净快照，在该快照内运行完整回归：**611 passed / 3 skipped**（120.84s）。
+相对有外部课程数据的本机原始回归 **613 passed / 1 skipped**（122.76s），干净快照
+额外跳过两项课程 CSV 集成检查；没有失败。原始 SHA 的入库十成员模型另在独立进程
+加载并核对成员矩和总方差，通过，模型 SHA 与修订前一致，未导入 torch。
+记录在 `outputs/logs/idea2-validation/review_revalidation.json`。
+
+本轮修订先完成本地验证，现提交到 PR #27 供团队继续复核。

@@ -99,6 +99,10 @@ from pbs.prediction import EnsemblePredictor
 predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz")
 ```
 
+干净克隆可用 `python scripts/verify_idea2.py --compact` 校验入库权重、原成员数组指纹
+和精简证据；`tests/test_ensemble_artifact.py` 直接加载真实入库模型作分解回归。
+该独立权重约 12.15MB，会随安装包提供，无需下载完整训练结果 ZIP 即可推理。
+
 402 次闭环与 30 个冻结 Waymo 切片已完成，并在本机完整复跑；613 passed / 1 skipped。
 相对本次首成员，2s/4s ADE 改善 4.6%/3.6%，但不确定性偏保守、未证明更优的单成员 UA
 安全表现，LiDAR 半遮挡误刹仍存在。服务器/本机完整预测平均 0.842/1.581ms，未达 0.5ms 目标。

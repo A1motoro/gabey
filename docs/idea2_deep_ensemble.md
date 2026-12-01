@@ -5,13 +5,14 @@
 2026-12-01：**正式 RTX 5090 十成员训练、完整实验及本机产物回验已完成**。
 402 次闭环、32160 行已执行决策、30 个 Waymo 切片，`complete=true, smoke_only=false`。
 本机独立完整复跑的碰撞、误刹和决策动作一致；最大 PyTorch/NumPy 差异 `2.31e-5`。
-全回归 613 passed / 1 skipped，Ruff 通过。权重随代码独立打包于
+首轮全回归 613 passed / 1 skipped；PR #27 审阅后的本地修订全回归
+618 passed / 1 skipped，真实入库权重已纳入测试。权重随代码独立打包于
 `src/pbs/prediction/weights/deep_ensemble_h256.npz`，精简证据在 `outputs/logs/idea2-validation/`。
 集成精度略改善，但不确定性偏保守、没有优于单成员 UA 的安全证据，LiDAR 误刹仍存在，
 服务器/本机平均延迟 0.842/1.581ms，均未达到原定 0.5ms 目标。
 真实结果与限制见 [正式验证报告](idea2_validation.md)。
 
-依据 [extension idea 方向二](extension_ideas_steelman.md)；保持原
+依据 [GPU 深化方案方向二](gpu_extension_ideas.md)；保持原
 `PhysicsAnchoredResMLP(D=80, h256, two blocks, H=40, dt=0.1)`、`pbs.types`、风险和仿真接口。
 现有默认单模型权重、系统注册表和主实验入口保持原行为；通过新预测器显式启用集成。
 
@@ -23,7 +24,7 @@ from pbs.risk import PredictiveAssessor
 from pbs.sim.policy import StagedBrakingPolicy
 from pbs.sim.simulator import run_sim
 
-predictor = EnsemblePredictor("outputs/idea2/deep_ensemble_h256.npz")
+predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz")
 log = run_sim(scenario, PredictiveAssessor(predictor, uncertainty_scale=1.0),
               StagedBrakingPolicy(), duration=8, horizon=40)
 ```
@@ -40,6 +41,11 @@ log = run_sim(scenario, PredictiveAssessor(predictor, uncertainty_scale=1.0),
 `forward_components(hist_traj, lane_ctx, traj_normalized=True)` 返回局部坐标的
 `(mean, aleatoric_std, epistemic_std)`，每项 `(N,40,2)`。
 `forward_batch` 保留原二元 `(mean,total_std)` 返回约定。
+
+上述路径是从仓库根目录运行的入库模型，干净克隆无需训练即可加载。
+`outputs/idea2/deep_ensemble_h256.npz` 是重新训练或下载完整结果后的运行目录产物，
+不属于 Git 克隆内容。入库模型约 12.15MB，会随 `weights/*.npz` 打进安装包；
+这是保证离线可直接推理的交付选择，十成员合计约为单成员十倍体积。
 
 按全方差公式使用 **1/M**，不用样本方差的 1/(M-1)。总标准差不截断到成员的 5m 上界。
 重采样时先对各成员的轨迹/标准差独立重采样，再计算矩，避免轨迹交叉时算错分歧。
@@ -77,7 +83,8 @@ python experiments/exp10_deep_ensemble.py --run outputs/idea2
 ## GPU 执行
 
 本地运行 `python scripts/package_idea2_gpu.py` 得到 `outputs/idea2-gpu/gabey_idea2.zip`。
-包只含代码、冻结测试夹具和相关文档，**不包含 memory、凭据或本地训练产物**。
+包包含代码、入库独立权重、冻结测试夹具、精简证据及相关文档；
+**不包含 memory、凭据或 `outputs/idea2/` 完整训练运行目录**。
 将 ZIP 上传到校内平台的持久卷 `/ai/gabey_idea2/` 并解压，代码根为
 `/ai/gabey_idea2/gabey/`。选择支持 RTX 5090 的 PyTorch/CUDA 镜像。
 
@@ -96,6 +103,24 @@ python scripts/run_idea2_gpu.py
 闭环实验格点和 32160 行已执行决策。成功后写入 `verification.json`。
 在本机下载后可用 `python scripts/verify_idea2.py --run <下载结果目录>` 再验一次。
 不兼容的重跑/恢复先检查再写入，保留旧验证集；恢复运行的训练日志采用追加方式。
+
+干净 Git 克隆无需完整 ZIP，可直接验入库权重与精简证据：
+
+```bash
+python scripts/verify_idea2.py --compact
+python -m pytest tests/test_ensemble_artifact.py -q -p no:cacheprovider
+```
+
+`--compact` 默认读取 `outputs/logs/idea2-validation/` 与上述入库模型；也可显式
+`--run <精简证据目录> --weights <集成模型>`。此模式只读，核对集成文件 SHA-256、
+从原始成员导出的逐数组指纹、训练元数据、精简表哈希、率的分母及实际权重分解。
+指纹包含数组名、形状、dtype 与 NPY 字节，文本证据哈希容许 Git 的 LF/CRLF 转换。
+它不重做训练、完整验证集或 32160 行决策时间线，输出明确列出未重验项。
+原始成员文件 SHA 与数组指纹的对应清单通过完整运行验收后生成：
+
+```bash
+python scripts/verify_idea2.py --run outputs/idea2 --export-compact-manifest outputs/logs/idea2-validation/model_manifest.json
+```
 
 ## 实验协议
 
