@@ -25,7 +25,13 @@
 
 ### 1.2 Out of scope
 
-CARLA / ROS / Docker / GPU；perception；横向控制 (steering)；LSTM / Transformer；3D 与车辆动力学（采用二维点质量运动和简化碰撞几何）。Waymo Open Motion 真实轨迹回放仅作可选增强，优先级低于场景物理合理性（2026-11 将 nuScenes 改为原生 10 Hz WOMD）。
+CARLA / ROS / Docker / GPU；真实传感器接入与通用语义 perception；横向控制 (steering)；LSTM / Transformer；3D 与车辆动力学（采用二维点质量运动和简化碰撞几何）。Waymo Open Motion 真实轨迹回放仅作可选增强，优先级低于场景物理合理性（2026-11 将 nuScenes 改为原生 10 Hz WOMD）。
+
+可选例外（PR #24）：纯 NumPy 白盒 2D LiDAR 几何感知用于研究观测误差，默认
+`perception_model=None` 保留真值轨迹基准。新增 `pbs.perception` 和独立遮挡案例由本 PR
+维护者负责；`pbs.sim` 的所有权仍归 C，仅添加兼容的可选入口；exp08 是独立案例演示，
+不替代 D 的主实验矩阵和评分窗口。该扩展不包含真实雷达硬件、语义分类或 Oracle
+真值 ID 关联，范围与限制见 [2D LiDAR 说明](2d_lidar_guide.md)。
 
 ### 1.3 分层交付 (fallback ladder)
 

@@ -5,10 +5,12 @@ Per step (dt = 0.1 s): observe (with latency) → ego rollout → assess each ag
 Ego is simulated (reacts to braking); agents are log-replayed (do not react).
 """
 
+from collections import deque
 from inspect import signature
 
 import numpy as np
 
+from pbs.perception import LidarBody, PerceptionPipeline
 from pbs.risk.assessors import RiskAssessor
 from pbs.sim.collision import (
     PEDESTRIAN_RADIUS,
@@ -135,6 +137,7 @@ def run_sim(
     vehicle_length: float = VEHICLE_LENGTH,
     vehicle_width: float = VEHICLE_WIDTH,
     failsafe_coordinator: FrameFailsafeCoordinator | None = None,
+    perception_model: PerceptionPipeline | None = None,
 ) -> SimLog:
     """Run one independent experiment using A's Scenario and P's RiskAssessor.
 
@@ -147,6 +150,11 @@ def run_sim(
     Collision sweeps use <= collision_dt linear subintervals (an approximation
     for acceleration), also split at stopping times, path corners and truth knots.
     A collision is recorded permanently; this model does not simulate impacts.
+    Optional perception scans from the actual closed-loop ego pose, starting at
+    t=0. Its histories use sensor-created IDs; unseen targets are not assessed.
+    latency delays stored scans (including their original ego viewpoint), rather
+    than rendering old truth from the current pose. Truth collision checks remain
+    independent of detection. Oracle cannot consume these unlabelled tracks.
     """
     try:
         return _run_sim(
@@ -163,6 +171,7 @@ def run_sim(
             vehicle_length,
             vehicle_width,
             failsafe_coordinator,
+            perception_model,
         )
     finally:
         if failsafe_coordinator is not None:
@@ -183,7 +192,19 @@ def _run_sim(
     vehicle_length,
     vehicle_width,
     failsafe_coordinator,
+    perception_model,
 ):
+    if perception_model is not None and observation_model is not None:
+        raise ValueError("Choose either perception_model or observation_model, not both.")
+    if perception_model is not None and failsafe_coordinator is not None:
+        raise ValueError("LiDAR tracks cannot use the truth-ID-based T6 failsafe coordinator.")
+    if (
+        perception_model is not None
+        and getattr(getattr(assessor, "predictor", None), "name", "") == "oracle"
+    ):
+        raise ValueError(
+            "Oracle requires truth agent IDs and cannot assess unlabelled LiDAR tracks."
+        )
     dt = scenario.dt
     a_brake = getattr(policy, "a_brake", DEFAULT_A_BRAKE)
     if not all(np.isfinite(d) and d > 0 for d in (vehicle_length, vehicle_width)):
@@ -197,8 +218,11 @@ def _run_sim(
         latency,
         collision_dt,
         a_brake,
-        allow_missing=failsafe_coordinator is not None,
+        allow_missing=failsafe_coordinator is not None or perception_model is not None,
     )
+    scan_queue = deque()
+    if perception_model is not None:
+        perception_model.reset()
     n = steps + 1
     t = np.arange(n) * dt
     decide_accel = getattr(policy, "decide_accel", None)
@@ -271,6 +295,7 @@ def _run_sim(
             ego_future_heading=headings_at(s + v * dt * np.arange(1, horizon + 1)),
         )
         histories = {}
+        bodies = []
         for agent in scenario.agents:
             true_xy = state_at(agent, t[k])
             min_dist = min(min_dist, float(np.linalg.norm(ego_xy - true_xy)))
@@ -286,6 +311,17 @@ def _run_sim(
             collision |= overlap
             if overlap and first_collision_t is None:
                 first_collision_t = float(t[k])
+            if perception_model is not None:
+                bodies.append(
+                    LidarBody(
+                        center=true_xy,
+                        heading=float(np.interp(t[k], agent.t, agent_angles[agent.agent_id])),
+                        length=vehicle_length,
+                        width=vehicle_width,
+                        radius=PEDESTRIAN_RADIUS if agent.agent_type == "pedestrian" else None,
+                    )
+                )
+                continue
             history = history_until(agent, t[k] - latency)
             if not len(history.t):
                 if failsafe_coordinator is not None:
@@ -316,8 +352,27 @@ def _run_sim(
             est = assessor.assess(ctx, history)
             if est.considered:
                 if np.isnan(est.ttc) or est.ttc < 0:
-                    raise ValueError(f"Invalid TTC from assessor for {agent.agent_id!r}.")
+                    raise ValueError(f"Invalid TTC from assessor for {history.agent_id!r}.")
                 ttc[k] = min(ttc[k], est.ttc)
+
+        if perception_model is not None:
+            scans = perception_model.observe(
+                t_now=float(t[k]),
+                ego_xy=ego_xy,
+                ego_heading=ctx.ego_heading,
+                current_agent_states=bodies,
+            )
+            scan_queue.append((float(t[k]), scans))
+            cutoff = float(t[k] - latency + 1e-9)
+            while len(scan_queue) > 1 and scan_queue[1][0] <= cutoff:
+                scan_queue.popleft()
+            perceived = scan_queue[0][1] if scan_queue[0][0] <= cutoff else []
+            for history in perceived:
+                est = assessor.assess(ctx, history)
+                if est.considered:
+                    if np.isnan(est.ttc) or est.ttc < 0:
+                        raise ValueError(f"Invalid TTC from assessor for {history.agent_id!r}.")
+                    ttc[k] = min(ttc[k], est.ttc)
 
         if failsafe_coordinator is not None:
             decision = failsafe_coordinator.step_frame(
