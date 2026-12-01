@@ -42,7 +42,15 @@ python experiments/exp08_lidar_perception.py --systems reactive cv ca ctrv lr nn
 
 - 本机 Python 3.11、已有课程 CSV / 可选原始数据：`python -m pytest -q`，591 passed。
 - 感知与导出专项：45 passed，包括 9 项新增评审回归。
-- 干净克隆无本机数据的结果在提交后检查中补录；子进程显式继承克隆目录的 `src` 到 `PYTHONPATH`。
+- 代码提交 `cf04638` 的干净本地 Git 克隆，不复制课程 CSV 或原始 Waymo 数据：589 passed / 2 skipped / 0 failed。跳过的是 `tests/test_data.py` 两项可选课程 CSV 测试。
+- 克隆使用同一 Python 环境，保留已安装的可选 WOMD 依赖；自包含 WOMD 测试仍可运行，因此本次没有第三项跳过。子进程显式继承克隆目录的 `src` 到 `PYTHONPATH`。
 - 变更 Python 的 Ruff / format、相对 main 的差异检查通过。网页采用脚本检查与生成图像核验，未声称真实浏览器自动化验收。
 
 此前的 472 passed 为旧提交的本机结果；评审的 469 passed / 3 skipped 是旧提交在缺少可选数据时的结果。不能跨环境或跨提交混用计数。
+
+在克隆根目录复现测试时，可以显式设置源路径：
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path .\src).Path
+python -m pytest -q -rs
+```
