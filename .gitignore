@@ -20,6 +20,9 @@ outputs/logs/*
 
 # tool artifacts
 .acl_reports/
+/pip-metadata-*/
+/pip-unpack-*/
+/pytest-of-*/
 
 # python
 __pycache__/

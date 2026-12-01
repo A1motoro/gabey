@@ -1,0 +1,13 @@
+{
+  "n_train": 1000000,
+  "seed": 44,
+  "criterion": "Minimum fixed-validation 4s ADE; NLL and seed break ties; no test selection",
+  "weights": "weights/waymo_nn_lane_n1000000_seed44.npz",
+  "weights_sha256": "1b7c556cdb87359dfa16f7298a0a534f2ec8dd13ca7fb14464b9e072f61220e0",
+  "validation_ade_4s": 1.1758,
+  "validation_nll": 0.7022,
+  "eligible": false,
+  "default_weights_replaced": false,
+  "numpy_parity_max_diff": 2.69e-05,
+  "validation_sha256": "0285fadf5e360c6425117f33f1985ddffd57c9fa28643dd985fe5e216fd5527e"
+}

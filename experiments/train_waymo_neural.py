@@ -23,10 +23,14 @@ import os
 
 # Avoid Windows Conda MKL + PyTorch libomp duplicate runtime abort.
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+os.environ.setdefault("OMP_NUM_THREADS", "4")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
 
 import argparse
+import hashlib
 import json
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -63,6 +67,7 @@ from pbs.prediction.neural import (
     NeuralPredictor,
     gaussian_nll_2d,
 )
+from pbs.prediction.training_data import assert_disjoint_scenes, load_training_dataset
 from pbs.types import Scenario, Trajectory
 from pbs.utils import history_until
 
@@ -253,8 +258,8 @@ def _augment_batch(
         y[noisy] = _rotate_2d_torch(y[noisy] - eps0, -dtheta0)
 
         # Speed jitter on past frames and longitudinal speed at t0 (vy at t0 remains 0).
-        traj[noisy, :-1, 2:4] += (
-            torch.randn(n_cnt, HISTORY_STEPS - 1, 2, device=dev) * (0.15 / TRAJ_VEL_SCALE)
+        traj[noisy, :-1, 2:4] += torch.randn(n_cnt, HISTORY_STEPS - 1, 2, device=dev) * (
+            0.15 / TRAJ_VEL_SCALE
         )
         traj[noisy, -1, 2] += torch.randn(n_cnt, device=dev) * (0.15 / TRAJ_VEL_SCALE)
         traj[noisy, -1, 3] = 0.0
@@ -597,28 +602,64 @@ def _infer_is_unnormalized(hist: np.ndarray, future: np.ndarray) -> bool:
 
 
 def load_npz_dataset(path: Path) -> dict[str, np.ndarray]:
-    with np.load(path, allow_pickle=False) as z:
-        hist = np.asarray(z["hist_traj"], dtype=np.float32).copy()
-        lane = np.asarray(z["lane_ctx"], dtype=np.float32).copy()
-        future = np.asarray(z["future_xy"], dtype=np.float32).copy()
-        normalized = bool(int(z["traj_normalized"])) if "traj_normalized" in z else None
+    return load_training_dataset(path)
 
-    n = len(hist)
-    if (
-        n == 0
-        or hist.shape != (n, HISTORY_STEPS, 6)
-        or lane.shape != (n, LANE_FEATURE_DIM)
-        or future.shape != (n, MODEL_HORIZON, 2)
-    ):
-        raise ValueError(f"Dataset {path} must be non-empty and match Contract 1 shapes")
-    if not (np.isfinite(hist).all() and np.isfinite(lane).all() and np.isfinite(future).all()):
-        raise ValueError(f"Dataset {path} contains non-finite values")
 
-    if normalized is False or (normalized is None and _infer_is_unnormalized(hist, future)):
-        hist[:, :, 0:2] /= TRAJ_POS_SCALE
-        hist[:, :, 2:4] /= TRAJ_VEL_SCALE
+def _validation_loss(model, dataset, *, use_lane, device, batch_size, weights, nll):
+    """Sample-weighted validation without moving the full validation set to CUDA."""
+    total = 0.0
+    with torch.no_grad():
+        for start in range(0, len(dataset["hist_traj"]), batch_size):
+            traj = torch.from_numpy(dataset["hist_traj"][start : start + batch_size]).to(device)
+            target = torch.from_numpy(dataset["future_xy"][start : start + batch_size]).to(device)
+            feats = traj.reshape(len(traj), -1)
+            if use_lane:
+                lane = torch.from_numpy(dataset["lane_ctx"][start : start + batch_size]).to(device)
+                feats = torch.cat((feats, lane), dim=1)
+            mu, std = model(feats, traj[:, -1, 2:4] * TRAJ_VEL_SCALE)
+            loss = _stage2_loss(mu, std, target) if nll else _stage1_loss(mu, target, weights)
+            total += float(loss.item()) * len(traj)
+    return total / len(dataset["hist_traj"])
 
-    return {"hist_traj": hist, "lane_ctx": lane, "future_xy": future}
+
+def _validation_metrics(model, predictor, dataset, *, use_lane, device, batch_size):
+    """Stream accuracy, calibration and PyTorch/NumPy parity over bounded batches."""
+    sums = dict(ade2=0.0, fde2=0.0, ade4=0.0, fde4=0.0, nll=0.0, coverage=0.0)
+    n, max_diff = len(dataset["hist_traj"]), 0.0
+    with torch.no_grad():
+        for start in range(0, n, batch_size):
+            hist = dataset["hist_traj"][start : start + batch_size]
+            lane = dataset["lane_ctx"][start : start + batch_size] if use_lane else None
+            gt = dataset["future_xy"][start : start + batch_size].astype(np.float64)
+            traj_t = torch.from_numpy(hist).to(device)
+            feats = traj_t.reshape(len(hist), -1)
+            if use_lane:
+                feats = torch.cat((feats, torch.from_numpy(lane).to(device)), dim=1)
+            pt_mu, pt_std = model(feats, traj_t[:, -1, 2:4] * TRAJ_VEL_SCALE)
+            mu, std = predictor.forward_batch(hist, lane, traj_normalized=True)
+            max_diff = max(
+                max_diff,
+                float(np.max(np.abs(mu - pt_mu.cpu().numpy()))),
+                float(np.max(np.abs(std - pt_std.cpu().numpy()))),
+            )
+            disp = np.linalg.norm(mu - gt, axis=-1)
+            sums["ade2"] += float(disp[:, :20].sum())
+            sums["fde2"] += float(disp[:, 19].sum())
+            sums["ade4"] += float(disp.sum())
+            sums["fde4"] += float(disp[:, -1].sum())
+            sums["nll"] += float(gaussian_nll_2d(mu, std, gt).sum())
+            sums["coverage"] += int(np.sum(np.abs(mu[:, :, 1] - gt[:, :, 1]) <= std[:, :, 1]))
+    if max_diff > 1e-3:
+        raise RuntimeError(f"PyTorch/NumPy parity mismatch: max_diff={max_diff}")
+    return {
+        "val_ade_2s": sums["ade2"] / (n * 20),
+        "val_fde_2s": sums["fde2"] / n,
+        "val_ade_4s": sums["ade4"] / (n * 40),
+        "val_fde_4s": sums["fde4"] / n,
+        "val_nll": sums["nll"] / (n * 40),
+        "cov_1sigma_lat": sums["coverage"] / (n * 40),
+        "numpy_parity_max_diff": max_diff,
+    }
 
 
 def _evaluate_exp01_synthetic(
@@ -699,6 +740,37 @@ def _benchmark_latency_ms(
     return float(mlp_ms), float(e2e_ms)
 
 
+class IndexedBatches:
+    """Gather full CPU tensor batches without per-sample Python collation."""
+
+    def __init__(self, tensors, batch_size, seed):
+        self.tensors = tensors
+        self.batch_size = batch_size
+        self.generator = torch.Generator().manual_seed(seed)
+
+    def __iter__(self):
+        permutation = torch.randperm(len(self.tensors[0]), generator=self.generator)
+        for start in range(0, len(permutation), self.batch_size):
+            indices = permutation[start : start + self.batch_size]
+            yield tuple(tensor.index_select(0, indices) for tensor in self.tensors)
+
+
+def _dataset_digest(dataset):
+    digest = hashlib.sha256()
+    for key in sorted(dataset):
+        array = np.ascontiguousarray(dataset[key])
+        digest.update(f"{key}:{array.dtype.str}:{array.shape}".encode())
+        digest.update(memoryview(array).cast("B"))
+    return digest.hexdigest()
+
+
+def _save_training_checkpoint(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pending = path.with_suffix(path.suffix + ".part")
+    torch.save(state, pending)
+    os.replace(pending, path)
+
+
 def train_and_verify_one(
     train_data: dict[str, np.ndarray],
     val_data: dict[str, np.ndarray],
@@ -715,6 +787,10 @@ def train_and_verify_one(
     data_source: str,
     bench_iters: int,
     cv_synth_ade_2s: float,
+    val_batch_size: int = 1024,
+    batching: str = "dataloader",
+    checkpoint_each_epoch: bool = False,
+    resume_training: bool = False,
 ) -> dict:
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -735,19 +811,18 @@ def train_and_verify_one(
     step_weights = torch.ones(MODEL_HORIZON, dtype=torch.float32, device=device)
     step_weights[4:25] = 1.2
 
-    train_ds = TensorDataset(
+    train_tensors = (
         torch.from_numpy(train_data["hist_traj"]),
         torch.from_numpy(train_data["lane_ctx"]),
         torch.from_numpy(train_data["future_xy"]),
     )
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, drop_last=False)
-
-    val_traj_t = torch.from_numpy(val_data["hist_traj"]).to(device)
-    val_lane_t = torch.from_numpy(val_data["lane_ctx"]).to(device)
-    val_y_t = torch.from_numpy(val_data["future_xy"]).to(device)
-    val_v_t = val_traj_t[:, -1, 2:4] * TRAJ_VEL_SCALE
-    val_flat = val_traj_t.reshape(len(val_traj_t), flat_traj_dim)
-    val_feats_t = torch.cat((val_flat, val_lane_t), dim=1) if use_lane else val_flat
+    train_loader = (
+        IndexedBatches(train_tensors, batch_size, seed)
+        if batching == "indexed"
+        else DataLoader(
+            TensorDataset(*train_tensors), batch_size=batch_size, shuffle=True, drop_last=False
+        )
+    )
 
     total_epochs = epochs_warmup + epochs_nll
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
@@ -756,9 +831,50 @@ def train_and_verify_one(
     best_val_loss = float("inf")
     best_state = None
     best_epoch = 0
+    first_epoch = 1
+    previous_time_s = 0.0
+    training_checkpoint = output_path.with_suffix(".training.pt")
+    checkpoint_config = None
+    if checkpoint_each_epoch or resume_training:
+        checkpoint_config = dict(
+            use_lane=use_lane,
+            hidden_dim=hidden_dim,
+            seed=seed,
+            batch_size=batch_size,
+            batching=batching,
+            epochs_warmup=epochs_warmup,
+            epochs_nll=epochs_nll,
+            lr=lr,
+            train_digest=_dataset_digest(train_data),
+            val_digest=_dataset_digest(val_data),
+        )
+    if resume_training and training_checkpoint.is_file():
+        # This is our local optimizer checkpoint, never an external model file.
+        saved = torch.load(training_checkpoint, map_location="cpu", weights_only=False)
+        if saved["config"] != checkpoint_config:
+            raise ValueError("Training checkpoint data or optimization configuration changed")
+        model.load_state_dict(saved["model"])
+        optimizer.load_state_dict(saved["optimizer"])
+        scheduler.load_state_dict(saved["scheduler"])
+        best_val_loss, best_state, best_epoch = (
+            saved["best_val_loss"],
+            saved["best_state"],
+            saved["best_epoch"],
+        )
+        first_epoch, previous_time_s = saved["epoch"] + 1, saved["train_time_s"]
+        torch.set_rng_state(saved["torch_rng"])
+        np.random.set_state(saved["numpy_rng"])
+        if device == "cuda" and saved["cuda_rng"] is not None:
+            torch.cuda.set_rng_state_all(saved["cuda_rng"])
+        if batching == "indexed":
+            train_loader.generator.set_state(saved["batch_rng"])
+        print(
+            f"[RESUME] epoch={first_epoch}/{total_epochs} checkpoint={training_checkpoint}",
+            flush=True,
+        )
     t_start = time.perf_counter()
 
-    for epoch in range(1, total_epochs + 1):
+    for epoch in range(first_epoch, total_epochs + 1):
         model.train()
         for b_traj, b_lane, b_y in train_loader:
             b_traj = b_traj.to(device)
@@ -784,27 +900,48 @@ def train_and_verify_one(
         scheduler.step()
 
         model.eval()
-        with torch.no_grad():
-            v_mu, v_std = model(val_feats_t, val_v_t)
-            val_loss = float(
-                _stage1_loss(v_mu, val_y_t, step_weights).item()
-                if epochs_nll == 0
-                else _stage2_loss(v_mu, v_std, val_y_t).item()
+        val_loss = _validation_loss(
+            model,
+            val_data,
+            use_lane=use_lane,
+            device=device,
+            batch_size=val_batch_size,
+            weights=step_weights,
+            nll=epochs_nll > 0,
+        )
+        if (epoch > epochs_warmup or epochs_nll == 0) and val_loss < best_val_loss:
+            best_val_loss = val_loss
+            best_epoch = epoch
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        if checkpoint_each_epoch:
+            _save_training_checkpoint(
+                training_checkpoint,
+                dict(
+                    config=checkpoint_config,
+                    epoch=epoch,
+                    model=model.state_dict(),
+                    optimizer=optimizer.state_dict(),
+                    scheduler=scheduler.state_dict(),
+                    best_val_loss=best_val_loss,
+                    best_state=best_state,
+                    best_epoch=best_epoch,
+                    torch_rng=torch.get_rng_state(),
+                    numpy_rng=np.random.get_state(),
+                    cuda_rng=torch.cuda.get_rng_state_all() if device == "cuda" else None,
+                    batch_rng=train_loader.generator.get_state() if batching == "indexed" else None,
+                    train_time_s=previous_time_s + time.perf_counter() - t_start,
+                ),
             )
-            if (epoch > epochs_warmup or epochs_nll == 0) and val_loss < best_val_loss:
-                best_val_loss = val_loss
-                best_epoch = epoch
-                best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        print(
+            f"[{('lane' if use_lane else 'traj')} h{hidden_dim}] epoch={epoch}/{total_epochs} "
+            f"val_loss={val_loss:.6f} device={device}",
+            flush=True,
+        )
 
     if best_state is not None:
         model.load_state_dict(best_state)
     model.eval()
-    train_time_s = time.perf_counter() - t_start
-
-    with torch.no_grad():
-        val_mu_pt, val_std_pt = model(val_feats_t, val_v_t)
-        val_mu_pt_np = val_mu_pt.cpu().numpy().astype(np.float64)
-        val_std_pt_np = val_std_pt.cpu().numpy().astype(np.float64)
+    train_time_s = previous_time_s + time.perf_counter() - t_start
 
     metadata = {
         "data_source": data_source,
@@ -815,33 +952,26 @@ def train_and_verify_one(
         "n_val": int(len(val_data["hist_traj"])),
         "best_epoch": int(best_epoch),
         "seed": int(seed),
+        "device": device,
+        "torch_version": str(torch.__version__),
+        "cuda_version": torch.version.cuda,
+        "gpu_name": torch.cuda.get_device_name() if device == "cuda" else None,
+        "batch_size": batch_size,
+        "batching": batching,
+        "epochs_warmup": epochs_warmup,
+        "epochs_nll": epochs_nll,
     }
     model.export_npz(output_path, use_lane=use_lane, metadata=metadata)
 
     # Pure-NumPy parity check
     np_predictor = NeuralPredictor(output_path, use_lane=use_lane)
-    val_mu_np, val_std_np = np_predictor.forward_batch(
-        val_data["hist_traj"],
-        val_data["lane_ctx"] if use_lane else None,
-        traj_normalized=True,
+    metrics = _validation_metrics(
+        model, np_predictor, val_data, use_lane=use_lane, device=device, batch_size=val_batch_size
     )
-    max_diff = max(
-        float(np.max(np.abs(val_mu_np - val_mu_pt_np))),
-        float(np.max(np.abs(val_std_np - val_std_pt_np))),
-    )
-    if max_diff > 1e-3:
-        raise RuntimeError(f"PyTorch/NumPy parity mismatch: max_diff={max_diff}")
-
-    # 5-dimensional verification metrics (Option-B spec §4.3)
-    gt = val_data["future_xy"].astype(np.float64)
-    disp = np.linalg.norm(val_mu_np - gt, axis=-1)
-    val_ade_2s = float(disp[:, :20].mean())
-    val_fde_2s = float(disp[:, 19].mean())
-    val_ade_4s = float(disp.mean())
-    val_fde_4s = float(disp[:, -1].mean())
-    val_nll = float(gaussian_nll_2d(val_mu_np, val_std_np, gt).mean())
-    lat_err = np.abs(val_mu_np[:, :, 1] - gt[:, :, 1])
-    cov_1sigma_lat = float(np.mean(lat_err <= val_std_np[:, :, 1]))
+    val_ade_2s, val_fde_2s = metrics["val_ade_2s"], metrics["val_fde_2s"]
+    val_ade_4s, val_fde_4s = metrics["val_ade_4s"], metrics["val_fde_4s"]
+    val_nll, cov_1sigma_lat = metrics["val_nll"], metrics["cov_1sigma_lat"]
+    max_diff = metrics["numpy_parity_max_diff"]
     cov_1sigma_err = abs(cov_1sigma_lat - TARGET_1SIGMA_COV)
 
     synth_ade_2s, synth_fde_2s = _evaluate_exp01_synthetic(np_predictor)
@@ -931,10 +1061,20 @@ def main() -> None:
     parser.add_argument("--train-npz", type=Path, default=DEFAULT_TRAIN_NPZ)
     parser.add_argument("--val-npz", type=Path, default=DEFAULT_VAL_NPZ)
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument(
+        "--require-real-data",
+        action="store_true",
+        help="Require data and disjoint scene provenance; never fall back to synthetic",
+    )
     parser.add_argument("--hidden-dims", type=int, nargs="+", default=[128, 256, 512, 1024])
     parser.add_argument("--epochs-warmup", type=int, default=25)
     parser.add_argument("--epochs-nll", type=int, default=35)
     parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument("--batching", choices=("dataloader", "indexed"), default="dataloader")
+    parser.add_argument("--checkpoint-each-epoch", action="store_true")
+    parser.add_argument("--resume-training", action="store_true")
+    parser.add_argument("--val-batch-size", type=int, default=1024)
+    parser.add_argument("--torch-threads", type=int, default=4)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="auto", choices=("auto", "cpu", "cuda"))
@@ -951,17 +1091,47 @@ def main() -> None:
     parser.add_argument("--fig-dir", type=Path, default=DEFAULT_FIG_DIR)
     parser.add_argument("--export-best-to", type=Path, default=DEFAULT_EXPORT_DIR)
     args = parser.parse_args()
+    if (
+        min(args.batch_size, args.val_batch_size, args.torch_threads) < 1
+        or min(args.epochs_warmup, args.epochs_nll) < 0
+        or args.epochs_warmup + args.epochs_nll < 1
+    ):
+        parser.error("Positive batch/thread counts and at least one training epoch are required")
+    if args.require_real_data and args.synthetic:
+        parser.error("--require-real-data cannot be combined with --synthetic")
+    torch.set_num_threads(args.torch_threads)
 
     device = (
         ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
     )
-    if not args.synthetic and args.train_npz.is_file() and args.val_npz.is_file():
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA requested but unavailable; use a compatible CUDA PyTorch build and GPU"
+        )
+    if not args.synthetic and args.train_npz.exists() and args.val_npz.exists():
         train_data = load_npz_dataset(args.train_npz)
         val_data = load_npz_dataset(args.val_npz)
+        assert_disjoint_scenes(train_data, val_data, required=args.require_real_data)
         data_source = f"waymo_npz:{args.train_npz.name}"
     else:
+        if args.require_real_data:
+            raise FileNotFoundError(
+                "Real training and validation datasets are required: "
+                f"{args.train_npz}, {args.val_npz}"
+            )
         train_data, val_data = build_synthetic_corpus(seed=args.seed)
         data_source = "synthetic_unblocked"
+        print("[DATA] Using synthetic corpus; this is not a real Waymo training run", flush=True)
+    print(
+        f"[DATA] source={data_source} train={len(train_data['hist_traj'])} "
+        f"val={len(val_data['hist_traj'])} device={device}",
+        flush=True,
+    )
+    # Detect a non-writable mount or Windows protected-folder issue before training.
+    for directory in (args.models_dir, args.log_dir, args.fig_dir, args.export_best_to):
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=directory):
+            pass
 
     cv_synth_ade_2s = _cv_exp01_ade_2s()
     variants = []
@@ -991,6 +1161,10 @@ def main() -> None:
                 data_source=data_source,
                 bench_iters=args.bench_iters,
                 cv_synth_ade_2s=cv_synth_ade_2s,
+                val_batch_size=args.val_batch_size,
+                batching=args.batching,
+                checkpoint_each_epoch=args.checkpoint_each_epoch or args.resume_training,
+                resume_training=args.resume_training,
             )
             variant_rows.append(row)
             all_rows.append(row)
@@ -1031,6 +1205,15 @@ def main() -> None:
     summary = {
         "data_source": data_source,
         "device": device,
+        "batch_size": args.batch_size,
+        "batching": args.batching,
+        "torch_version": str(torch.__version__),
+        "cuda_version": torch.version.cuda,
+        "gpu_name": torch.cuda.get_device_name() if device == "cuda" else None,
+        "n_train": len(train_data["hist_traj"]),
+        "n_val": len(val_data["hist_traj"]),
+        "train_path": str(args.train_npz),
+        "val_path": str(args.val_npz),
         "hidden_dims": args.hidden_dims,
         "epochs_warmup": args.epochs_warmup,
         "epochs_nll": args.epochs_nll,

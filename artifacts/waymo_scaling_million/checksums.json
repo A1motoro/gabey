@@ -1,0 +1,11 @@
+{
+  "closed_loop_all_seeds.csv": "08560fdc4601ae82a28d627bcc9e1ab1550aaee3730621266c2b1454fdfb1afd",
+  "closed_loop_scaling_summary.csv": "62476fb55f6091ae3edfc2a091487d94adad7127aedbce7766fcfea7f95379bd",
+  "provenance.json": "0a608ea596e2e8597b6a404c7176e102f712655065a329a5daeb984ecb579d8d",
+  "scaling_curve.png": "3b8686d5ef06b080aba530e7a89b33481c74eca74dafba12df1eb2ce33cdd43a",
+  "scaling_runs.csv": "4d9598573786b10932ad916c17d3fe1d7be87e2d4b310f6eaae36a0d4df938b4",
+  "scaling_summary.csv": "a878ba6a5aaea97579bc637969085dfe7b9a20c03496b0e2028559cce7b63be2",
+  "selected_model.json": "642901abc6c666766fc48299d8d3fdb2daf29f142e308a37c1a9e92622e0a151",
+  "validation_checks.json": "6b83c515ca8bfef6846037f5f41236ff91b22570ca1e714415b8a88710a5be1a",
+  "weights/waymo_nn_lane_n1000000_seed44.npz": "1b7c556cdb87359dfa16f7298a0a534f2ec8dd13ca7fb14464b9e072f61220e0"
+}
