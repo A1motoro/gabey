@@ -1,0 +1,13 @@
+{
+  "verified": true,
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "members": 10,
+  "closed_loop_runs": 402,
+  "waymo_slices": 30,
+  "latency": {
+    "mean_ms": 0.841764744,
+    "p50_ms": 0.83598,
+    "p95_ms": 0.8843701999999999,
+    "iters": 500
+  }
+}

@@ -1,5 +1,17 @@
 # Interfaces（维护者：C）
 
+### M2 可选追加：Idea2 深度集成（2026-12-01，P）
+
+- 新增 `EnsemblePredictor(weights_path, use_lane=True)`，沿用 `predict(history,horizon,dt)`
+  的世界坐标均值、`bind(scenario)` 和 `latest/latest_std` 时间/形状/局部标准差语义。
+- 新增诊断属性 `latest_aleatoric_std`、`latest_epistemic_std`，均为 `(H,2)` 局部纵/横向
+  标准差（m）；`latest_std**2 = aleatoric_std**2 + epistemic_std**2`，均使用 1/M。
+- 批量 `forward_components(hist_traj,lane_ctx,traj_normalized=True)` 返回三个 `(N,40,2)`
+  局部数组 `(mean,aleatoric_std,epistemic_std)`；原二元 `forward_batch` 返回总标准差。
+- 集成权重独立打包，成员网络及 schema-1 不变；风险模块直接消费 `latest_std`，
+  `pbs.types`、系统默认配置和仿真接口不变。方法、训练状态及限制见
+  [Idea2 文档](idea2_deep_ensemble.md)。
+
 > W4 冻结。冻结后**只加不改**：可新增字段 / 可选参数，不得重命名、删除或改变语义。改动需在 PR 中 @ 全员。设计依据见 [spec.md](spec.md)。
 
 [L2 基线规范](l2-baseline.md)定义滞回设置、定向矩形和距离口径。位置字段表示车身中心。L2 将 `run_sim` 和 `assess_risk` 的 `r_safe` 默认值从 2.5 改为 `None`。省略参数会选择 L2 几何。复现 L1 时显式传入 `r_safe=2.5`。车辆真值扫掠在每个子步内以中点航向做平移扫掠，旋转和加速度为子步近似。
