@@ -23,3 +23,18 @@
 .summary,.analysis,.view{min-width:0}.summary{overflow-x:auto}
 @media(max-width:1000px){.comparison-controls{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.comparison-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.legend{flex-wrap:wrap}.comfort{padding-left:14px}}
+
+.follower-controls{grid-column:1/-2;display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px}
+.comparison-controls .follower-switch{display:flex;gap:6px;align-items:center;color:var(--ink);cursor:pointer}
+#follower-settings:not([hidden]){display:flex;gap:12px;flex-wrap:wrap}
+#follower-settings input{width:8rem;padding:6px 8px;border:1px solid #b7c5ba;border-radius:6px;background:white;color:var(--ink);font:inherit}
+@media(max-width:600px){.follower-controls{grid-column:1/-1}}
+
+.lidar-layers{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:8px 20px;border-bottom:1px solid var(--line);font-size:12px}
+.lidar-layers label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.scan-status{display:block;margin-top:4px;color:var(--muted);font-size:12px}
+
+.sensor-view{background:#102323;color:#d7ebe3;padding:10px 14px}
+.sensor-view header{display:flex;align-items:center;gap:12px;margin:0;font-size:12px}
+.sensor-view output{margin-left:auto;color:#91e5b9}
+.view .sensor-view canvas{width:100%;height:150px;background:#102323;display:block}

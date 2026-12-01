@@ -27,10 +27,19 @@
       'event-left': shortcut('first_brake', 'left'),
       'event-collision': shortcut('collision')
     };
+    const impacts = (targets['event-collision']?.events ?? [])
+      .filter(event => event.kind === 'collision')
+      .map(event => {
+        const side = state.data.systems[event.system];
+        const kinds = side.follower?.contact_kinds ?? ['front'];
+        const direction = kinds.length === 2 ? 'front and rear impact'
+          : kinds.includes('rear') ? 'rear impact' : 'front impact';
+        return side.label + ' · ' + direction;
+      });
     const labels = {
       'event-right': (state.data?.systems.right.label || 'Right') + ' first brake',
       'event-left': (state.data?.systems.left.label || 'Left') + ' first brake',
-      'event-collision': 'First collision'
+      'event-collision': impacts.length ? [...new Set(impacts)].join(' / ') : 'First collision'
     };
     for (const id of eventButtons) {
       const button = byId(id), target = targets[id];

@@ -62,3 +62,12 @@ test('event mode stops at the next event and mode switches do not revisit passed
 test('unknown playback modes fail instead of silently changing playback', () => {
   assert.throws(()=>events.pauseTarget(events.buildGroups(fixture()),0,10,'other'),RangeError);
 });
+test('a simultaneous front and rear contact pauses once and leaves the other panel playing', () => {
+  const left = {...side('Reactive',1,2.25), follower:{contact_kinds:['front','rear']}};
+  const right = side('NN-UA',1.5,4);
+  const groups = events.buildGroups({systems:{left,right}});
+  const hit = events.pauseTarget(groups,2,3,'events');
+  assert.equal(hit.events.length,1);
+  assert.match(hit.events[0].label,/front and rear impact/);
+  assert.equal(events.next(groups,hit.t).t,4);
+});

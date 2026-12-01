@@ -8,6 +8,7 @@ from typing import Protocol
 
 import numpy as np
 
+from pbs.data.perception_scenarios import adjacent_partial_occlusion, occluded_cut_in
 from pbs.data.scenarios import make_scenario
 from pbs.types import Scenario, Trajectory
 
@@ -42,6 +43,7 @@ class DemoScene:
     road_lines: list[np.ndarray] | None = None
     ego_reference: Trajectory | None = None
     duration: float = 10.0
+    rear_approach: np.ndarray | None = None
 
 
 class SceneAdapter(Protocol):
@@ -107,6 +109,25 @@ def _schematic_lanes(scenario: Scenario, duration: float) -> list[np.ndarray]:
     return [np.array([[-1000.0, y], [1000.0, y]]) for y in edges]
 
 
+PERCEPTION_CASES = {
+    "occluded_cut_in": ("LiDAR · Occluded cut-in", occluded_cut_in),
+    "adjacent_partial_occlusion": ("LiDAR · Partially occluded adjacent vehicle", adjacent_partial_occlusion),
+}
+
+
+class PerceptionSceneAdapter:
+    def __init__(self, scene_id):
+        self.label, self.make_scenario = PERCEPTION_CASES[scene_id]
+
+    def load(self, config):
+        # Reserve three seconds of future for Oracle; replay the original eight seconds.
+        scenario = self.make_scenario(duration=11.0)
+        return DemoScene(
+            scenario, {"kind": "perception", "label": self.label, "road_kind": "schematic lanes"},
+            _schematic_lanes(scenario, 8.0), duration=8.0,
+        )
+
+
 class WaymoJsonAdapter:
     """Load an offline scene by catalog ID, with recorded actors and separate ego reference."""
 
@@ -136,10 +157,17 @@ class WaymoJsonAdapter:
         road_lines = clip["road_lines"]
         if road_lines is None and clip["source"]["road_kind"] == "schematic lanes":
             road_lines = _schematic_lanes(scenario, clip["duration"])
+        reference = trajectory(clip["ego_reference"])
+        approach = None
+        if "rear_approach_xy" in clip:
+            # Mapped upstream lane centers followed by the recorded pre-anchor ego path.
+            history = np.column_stack((reference.x, reference.y))[reference.t < 0]
+            approach = np.vstack((clip["rear_approach_xy"], history))
         return DemoScene(
             scenario,
             {**clip["source"], "label": clip["label"], "kind": "waymo"},
             road_lines,
-            trajectory(clip["ego_reference"]),
+            reference,
             clip["duration"],
+            rear_approach=approach,
         )

@@ -11,10 +11,14 @@ from pbs.demo.assessors import (
     make_demo_assessor,
     system_label,
 )
+from pbs.demo.follower import follower_config, follower_replay
+from pbs.demo.perception import reference_scans, scan_payload
 from pbs.demo.scene import (
     DEFAULTS,
+    PERCEPTION_CASES,
     PRESETS,
     RANGES,
+    PerceptionSceneAdapter,
     SceneAdapter,
     SyntheticCutInAdapter,
     WaymoJsonAdapter,
@@ -22,6 +26,7 @@ from pbs.demo.scene import (
 )
 from pbs.eval.counterfactual import is_benign
 from pbs.eval.metrics import brake_activity, evaluate
+from pbs.perception import PerceptionPipeline
 from pbs.sim.collision import VEHICLE_LENGTH, VEHICLE_WIDTH
 from pbs.sim.observation import GaussianObservationModel
 from pbs.sim.policy import HysteresisPolicy, StagedBrakingPolicy, is_braking_action
@@ -53,8 +58,10 @@ def get_config():
         "systems": {key: system_label(key) for key in demo_system_factories()},
         "scenes": {
             "synthetic": "Synthetic cut-in",
+            **{key: label for key, (label, _) in PERCEPTION_CASES.items()},
             **{key: "Waymo · " + clip["label"] for key, clip in waymo_catalog().items()},
         },
+        "perception_scenes": list(PERCEPTION_CASES),
         "ui_defaults": {
             **OPTIONS, "vehicle_width": 2.0, "policy": "staged", "right_system": "nn_ua"
         },
@@ -93,6 +100,7 @@ def simulate(
     adapter: SceneAdapter | None = None,
     observation_factory=None,
     computation_delay_factory=None,
+    latency=0.0,
     assessor_factory: AssessorFactory = make_demo_assessor,
 ):
     """A fresh observation model per side; seeded models can supply matched noise.
@@ -115,10 +123,26 @@ def simulate(
     for key, allowed in choices.items():
         if not isinstance(options[key], str | float | int) or options[key] not in allowed:
             raise ValueError(f"Unknown {key}: {options[key]}")
-    params = {key: value for key, value in config.items() if key not in OPTIONS}
+    follower = follower_config(config.get("follower"))
+    panel_mode = "left_input" in config or "right_input" in config
+    inputs = [config.get(side + "_input", "trajectory") for side in ("left", "right")]
+    for source, name in zip(inputs, [options["left_system"], options["right_system"]], strict=True):
+        if source not in ("trajectory", "lidar"):
+            raise ValueError("Input must be trajectory or lidar.")
+        if source == "lidar" and name == "oracle":
+            raise ValueError("Oracle requires original trajectory IDs.")
+    params = {
+        key: value for key, value in config.items()
+        if key not in OPTIONS and key not in ("follower", "left_input", "right_input")
+    }
     scene_id = options["scene_id"]
     if adapter is None:
-        adapter = SyntheticCutInAdapter() if scene_id == "synthetic" else WaymoJsonAdapter(scene_id)
+        if scene_id in PERCEPTION_CASES:
+            adapter = PerceptionSceneAdapter(scene_id)
+        elif scene_id == "synthetic":
+            adapter = SyntheticCutInAdapter()
+        else:
+            adapter = WaymoJsonAdapter(scene_id)
         if scene_id != "synthetic" and params:
             raise ValueError("Synthetic parameters only apply to the synthetic scene.")
     scene = adapter.load(params)
@@ -137,8 +161,9 @@ def simulate(
     if not np.isclose(scenario.dt, 0.1):
         raise ValueError("Demo adapters must resample to dt=0.1 s.")
     benign = bool(is_benign(scenario, duration=duration, vehicle_width=options["vehicle_width"]))
+    output_key = "panels" if panel_mode else "systems"
     result = {
-        "version": 1,
+        "version": 2 if panel_mode else 1,
         "params": scenario.params,
         "comparison": systems,
         "fixed": {
@@ -160,13 +185,20 @@ def simulate(
         "lane_width": scenario.lane_width,
         "ego_reference": _track(scene.ego_reference) if scene.ego_reference else None,
         "agents": [_track(a) for a in scenario.agents],
-        "systems": {},
+        output_key: {},
     }
-    for name in dict.fromkeys(systems):
+    if follower is not None:
+        result["fixed"]["follower"] = {
+            "init_rear_gap": follower.init_rear_gap, "reaction_time": follower.reaction_time
+        }
+    for side, name, source in zip(("left", "right"), systems, inputs, strict=True):
+        key = side if panel_mode else name
+        if key in result[output_key]:
+            continue
         bundle = assessor_factory(name)
         recorder = RecordingAssessor(bundle.assessor, bundle.predictor)
-        model = observation_factory() if observation_factory else None
-        if model is None and noise is not None:
+        model = observation_factory() if observation_factory and source == "trajectory" else None
+        if source == "trajectory" and model is None and noise is not None:
             model = GaussianObservationModel(seed=0, **noise)
         timing = computation_delay_factory() if computation_delay_factory else None
         controller = policy()
@@ -179,6 +211,7 @@ def simulate(
                 t_off_soft=controller.t_off_soft,
                 t_off_hard=controller.t_off_hard,
             )
+        pipeline = PerceptionPipeline(record_frames=True) if source == "lidar" else None
         log = run_sim(
             scenario,
             recorder,
@@ -187,6 +220,8 @@ def simulate(
             duration=duration,
             horizon=HORIZON,
             observation_model=model,
+            perception_model=pipeline,
+            latency=latency,
             computation_delay_model=timing,
         )
         result["t"] = log.t.tolist()
@@ -201,12 +236,22 @@ def simulate(
         headings = [path_heading(scenario.ego_path, 0)] * len(log.t)
         for frame in recorder.frames:
             headings[int(round(frame["t"] / scenario.dt))] = frame["ego_heading"]
+        scan_data = {}
+        if panel_mode:
+            if pipeline is None:
+                scans = reference_scans(scenario, log, headings, options["vehicle_width"])
+            else:
+                scans = pipeline.frames
+                headings = [frame.ego_heading for frame in scans]
+            scan_data = {"input": source, "scans": [scan_payload(frame) for frame in scans]}
         # M4's legacy metric entry points expect binary command labels.
         metric_log = replace(
             log, action=["brake" if is_braking_action(a) else "cruise" for a in log.action]
         )
         activity = brake_activity(metric_log)
-        until = duration if log.first_collision_t is None else log.first_collision_t
+        rear = follower_replay(log, follower, scene) if follower is not None else None
+        contact = rear["contact_t"] if rear is not None else log.first_collision_t
+        until = duration if contact is None else contact
         applied = (np.arange(len(log.t)) < log.executed_steps) & (log.t < until - 1e-9)
         # A running maximum freezes at contact and ignores the terminal display row.
         decel = np.maximum.accumulate(np.where(applied, np.maximum(-log.ego_a, 0), 0.0))
@@ -220,9 +265,8 @@ def simulate(
             "brake_duration_s": activity["total_duration_s"],
             "metrics_until_t": float(log.t[-1]),
         }
-        if log.first_collision_t is not None:
+        if contact is not None:
             # Stop presentation statistics at contact, not after the unmodelled impact.
-            contact = log.first_collision_t
             clipped = []
             for episode in activity["episodes"]:
                 if episode["start_t"] >= contact - 1e-9:
@@ -246,15 +290,30 @@ def simulate(
                 if t >= contact:
                     activity["count"][i] = len(clipped)
                     activity["duration_s"][i] = activity["total_duration_s"]
+            minimum = log.min_dist_until_contact
+            if contact != log.first_collision_t:
+                # Include the front separation at the fractional rear-contact time.
+                ego = [np.interp(contact, log.t, col) for col in (log.ego_x, log.ego_y)]
+                at_contact = [np.linalg.norm(ego - state_at(a, contact)) for a in scenario.agents]
+                before = [
+                    d for d, t in zip(distances, log.t, strict=True)
+                    if t < contact and d is not None
+                ]
+                minimum = min(before + at_contact, default=None)
             summary.update(
+                collision=True,
+                first_collision_t=contact,
+                min_dist_until_contact=minimum,
                 brake_count=len(clipped),
                 brake_duration_s=activity["total_duration_s"],
                 brake_onset_t=clipped[0]["start_t"] if clipped else None,
-                min_dist=log.min_dist_until_contact,
+                min_dist=minimum,
                 false_brake=bool(benign and clipped),
                 metrics_until_t=contact,
             )
-        result["systems"][name] = {
+        result[output_key][key] = {
+            **scan_data,
+            **({"follower": rear} if rear is not None else {}),
             "label": bundle.label,
             "first_collision_t": log.first_collision_t,
             "x": log.ego_x.tolist(),
@@ -278,7 +337,8 @@ def simulate(
                 for k, v in summary.items()
             },
         }
-    onsets = [result["systems"][s]["summary"]["brake_onset_t"] for s in systems]
+    keys = ("left", "right") if panel_mode else systems
+    onsets = [result[output_key][k]["summary"]["brake_onset_t"] for k in keys]
     result["lead_time_s"] = (
         float(onsets[0] - onsets[1]) if all(t is not None for t in onsets) else None
     )

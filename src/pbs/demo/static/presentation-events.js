@@ -7,7 +7,11 @@
     for (const [system, side] of Object.entries(data.systems)) {
       const onset = side.summary.brake_onset_t;
       if (onset != null) events.push({id:system+':first_brake', t:onset, kind:'first_brake', system, label:side.label+' first issues BRAKE'});
-      if (side.first_collision_t != null) events.push({id:system+':collision', t:side.first_collision_t, kind:'collision', system, label:side.label+' reaches contact; panel freezes'});
+      if (side.first_collision_t != null) {
+        const impacts=(side.follower?.contact_kinds || ['front']).join(' and ');
+        events.push({id:system+':collision', t:side.first_collision_t, kind:'collision', system,
+          label:side.label+' · '+impacts+' impact · panel frozen'});
+      }
     }
     events.sort((a,b)=>a.t-b.t || a.id.localeCompare(b.id));
     const groups=[];

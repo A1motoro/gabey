@@ -1,15 +1,14 @@
 # Cut-in 2.5D Demo：运行、测试与扩展
 
-浏览器默认比较左侧 Reactive 和右侧 NN-UA，使用 L3 分级制动、2.0 m 车宽和无噪声。页面顶部选择场景、左右系统和控制参数后，点击 **Run simulation**。下方的首刹事件、动作标签、速度图与舒适性指标都来自这一轮仿真。
+自由实验页 `/` 默认比较左侧 Reactive 和右侧 NN-UA，使用 L3 分级制动、2.0 m 车宽和无噪声。页面顶部选择场景、左右系统和控制参数后，点击 **Run simulation**。下方的首刹事件、动作标签、速度图与舒适性指标都来自这一轮仿真。
 
 L3 状态由当前 TTC 和上一步动作共同决定。TTC 低于 3.0 s 进入轻刹，低于 1.5 s 进入急刹；急刹保持到 TTC 超过 2.0 s，此时若 TTC 仍不超过 3.5 s 就降到轻刹。超过 3.5 s 后，低于目标车速的自车逐步恢复。急刹每 0.1 s 最多改变 2.0 m/s²，轻刹、松刹和恢复每步最多改变 0.5 m/s²。车速接近零或目标值时提前收力，保持实际 jerk 在当前档位上限内。
 
-## L3 现场演示
+## 投屏演示
 
-1. **分级制动**。打开 `/presentation`，在合成场景中点击某一侧的 first brake。状态显示当前控制指令，Max decel 和 Peak jerk 分别显示截至面板时刻的最大减速度与加速度变化率。碰撞后该面板冻结。
-2. **真实切入**。选 **Waymo · Close cut-in** 或 **Adjacent merge**。两者来自仓库自带的 Waymo 单目标回放，使用锚点处的直线自车路径和示意车道。普通系统播放 6 秒；任一侧选 Oracle 时，两侧都播放前 3 秒，给末帧留足 3 秒实测未来。
-3. **真实转弯**。选 **Waymo · Intersection turn**、左侧 CA、右侧 Oracle、Low 噪声，运行后可跳到 1.20 s 的 CA 首刹。这段回放显示三辆周车、实测道路标线和随路径转弯的自车。选自验证分片 00000 的第 14 条记录（从 0 计），场景 ID 为 `8fa546cd99cdfcd5`。4 秒播放区间之后仍有实测未来供 Oracle 使用。自车路径取自记录并按末端切线延长，车道宽度为建模参数。
-4. **配对比较**。两侧使用同一档位和种子，各自独立运行。切换 **Full process** 可连续播放到场景终点。橙色虚线为所选预测器实际给出的轨迹；只有预测器返回纵、横向标准差时才显示 1σ 椭圆。选择 NN-UA 时，橙色虚线框标出预测第 1、2、3 秒用于 TTC 检测的目标车轮廓，长宽已包含该步的不确定度裕量。关闭预测显示可收起这些标记。左右两侧均可选择 Reactive、CV、CA、CTRV、LR、Oracle、NN-Traj、NN-Lane 或 NN-UA。
+打开 `/presentation`。在 **Scene** 选择场景并设置左右对照，点击 **Run simulation**。用 **Previous event**、**Next event** 或首刹与碰撞按钮跳到关键帧。**Pause at key events** 在首刹和碰撞处暂停，**Full process** 连续播放。碰撞侧冻结在接触帧，另一侧继续播放。
+
+可在 **Scene** 选择 **Waymo cut-in · Rear-end collision** 观察后车追尾，或选择 **LiDAR · Occluded cut-in** 观察遮挡场景。点云、检测框和跟踪图层可独立开关。
 
 Python 调用可显式传入 `scene_id`、`left_system`、`right_system`、`policy`、`vehicle_width` 和 `noise_level`。
 旧调用 `simulate({})` 沿用合成场景、Reactive/CV、L2 滞回、2.5 m 车宽。以下旧版演示的具体时刻和数值均采用这套 L2 配置。
@@ -242,36 +241,6 @@ PYTHONPATH="$PWD/src" python -m pytest tests/test_demo_extensions.py tests/test_
 ```
 
 
-## 原版与投屏增强版
-
-- 原版：`http://127.0.0.1:8765/`。保留现有道路比例和播放操作。
-- 增强版：`http://127.0.0.1:8765/presentation`。两版共用 `/api/simulate` 和同一个仿真程序，
-  版本选择不会改变场景、assessor 或迟滞阈值。增强版不增加新的结果判优逻辑。
-
-增强版使用更紧凑的道路取景和更大的指标文字，车辆图形依旧按相同世界尺度绘制，
-两版都从仿真配置读取矩形长宽。旁车标签在车上方，本车标签在车下方，降低遮挡。
-车间浅色虚线连接当前显示位置，关联到上方的当前评估 TTC 标注；橙色虚线仍是未来预测轨迹。
-TTC 数值来自记录的 assessor 输出，不是前端用距离/速度另算。Reactive 尚未考虑目标时显示
-Outside ego lane · not assessed；没有预测冲突时显示 No assessed conflict；碰撞后显示接触时间。
-运动插值与 0.1 s 决策采样的区别沿用原说明。
-
-### 增强版的操作顺序
-
-1. 选择预设或在默认展开的 Adjust parameters 修改参数，然后点击 Run simulation。两版都明确提醒此步骤，
-   不会在改动滑块后静默替换正在观看的旧结果。
-2. 选择播放区的 Pause at key events，点击 Play；标准场景自动在 1.00 s 的 CV 首刹暂停。
-   此时右侧显示 Assessed TTC ≈ 1.99 s，左侧显示目标尚未纳入评估。
-3. 再点 Play，在 2.00 s 的 Reactive 首刹暂停；继续播放不会再次卡在同一个事件。
-4. Previous/Next event 或各事件按钮可以直接跳转并暂停。缺少相应事件时按钮置灰。
-   同刻发生的事件合并到一次暂停，文本同时列出。拖回过去后再次播放可以重新经过事件。
-5. 使用 5 m gap · slow merge 预设，可依次停在 CV 首刹 1.40 s、Reactive 接触约 2.41 s。接触暂停用于讲解，继续播放后只有 CV 动画继续，碰撞侧保持冻结。
-6. 选择 Full process 后，可像原版一样连续播放。选择 Faster cutter · benign，所有刹车/碰撞按钮
-   均显示 none；正常播放不受影响。
-
-可用 N/P 跳到下一/上一事件；在非输入框、按钮或链接区域用空格播放/暂停；
-原生按钮聚焦时空格保留浏览器原生按钮操作。参数输入时不截获键盘。
-跳转不重新运行模型，不改变仿真结果。事件提示只描述动作，不宣称哪方更好。
-
 ### Noise 与 computation delay 模块
 
 - `pbs.sim.observation.ObservationModel`：观测接口；显式无噪声实现 `IdentityObservation`。
@@ -330,3 +299,29 @@ Node 仅用于开发期验证事件导航，不是启动网站的依赖。事件
 
 切换模式保留当前位置，不自动开始或重新运行。Replay 从头按当前模式播放。
 事件跳转按钮在两种模式里都可手动使用，点击后仍会定位并暂停。
+
+### 模拟后车（PR #23）
+
+要复现表中的追尾案例，在两个页面的 **Scene** 选择 **Waymo cut-in · Rear-end collision**，点击 **Run simulation**。演示页的事件按钮会显示发生碰撞的系统、方向和时间，点击即可跳转。手动调整对照参数后，场景菜单会显示对应的普通 Waymo 切入片段。
+
+两个面板在同一次运行中共用固定的米/像素比例，镜头跟随各自的自车平移。CV 预测线在播放时按目标和预测步插值；暂停、单步和跳转时显示对应决策帧的原始预测，便于核对 TTC。
+
+在任一页面勾选 **Add simulated follower**，设置初始保险杠净距和后车反应时间，然后点击 **Run simulation**。两栏共用这两个参数，分别用自己的自车日志运行后车模型。紫色车辆标为**Follower**，其刹车灯和 **Rear bumper gap** 随回放更新。Waymo 弯道利用原片段上游车道中心线（176 → 173 → 152）、自车起点前的记录和既有自车路径，沿弧长定位。
+
+| 可复现情形 | 场景与设置 | 结果 |
+| --- | --- | --- |
+| 被后车追尾 | Waymo · Close cut-in，Medium 噪声，后车 9.5 m / 1.1 s | Reactive 在 5.28 s 被追尾，NN-UA 全程无碰撞 |
+| 前撞 | 合成预设 5 m gap · faster merge，无噪声，后车 24 m / 1.1 s | Reactive 在 1.92 s 前撞，NN-UA 全程无碰撞 |
+| 全程无碰撞 | Waymo · Intersection turn，无噪声，后车 24 m / 0.2 s | 两栏均无碰撞 |
+
+表中使用 Reactive / NN-UA、L3 Staged 和 2.0 m 车宽。在演示页点击标有 **rear impact** 的事件按钮，即可跳到首次接触。碰撞栏停在接触时刻，继续播放可观察另一栏。
+
+`/api/simulate` 可接收 `"follower": {"init_rear_gap": 9.5, "reaction_time": 1.1}`。省略该字段即关闭后车，空对象启用上述默认值。每个系统的 `follower` 包含回放时间、位置、朝向、加速度、净距及首次可见接触的时间和方向。`systems[name].first_collision_t` 保留原始前撞时刻，`follower.contact_t` 和面板摘要按前后首次接触截断。后车仅依赖闭环日志，既有观测模型注入入口可继续使用。
+
+### 2D LiDAR 感知（PR #24）
+
+在两个页面的 **Scene** 菜单选择 **LiDAR · Occluded cut-in** 或 **LiDAR · Partially occluded adjacent vehicle**，点击 **Run simulation**。两个预设都回放 8 秒，左右均使用 NN-UA。左栏用原有轨迹制动，显示从本栏车辆位置生成的参考扫描；右栏使用本栏 LiDAR 跟踪轨迹预测和制动。每栏可以单独更换系统和输入。Oracle 使用原有轨迹 ID，仍支持显示参考扫描。
+
+绿色点是当帧回波，青色框按检测出的几何方向绘制，粉色轨迹带有跟踪器自己的 ID 和运动方向。短时漏检的外推段用虚线并标注**Extrapolated**，跟踪过期后移除。点云已有回波时，跟踪器仍可能正在等待第二次检出，此时该目标没有 LiDAR 预测线。两个页面的三个图层可在播放或暂停时独立开关。Waymo 的点云由记录车辆的几何位置模拟生成。紫色后车继续使用 PR #23 的跟驰模型，只参与追尾评估。
+
+向 `/api/simulate` 传入 `left_input` 或 `right_input` 即使用面板响应（`version=2`），各侧取值为 `trajectory` 或 `lidar`，省略的一侧默认使用 `trajectory`。从 `panels.left`、`panels.right` 分别读取结果；`scans` 记录采集时刻、自车位姿、世界坐标点云、框与带 ID 的跟踪轨迹，`trace` 记录决策时刻和实际使用的观测历史。两个输入字段均省略时仍返回原有 `systems` 响应。现有 Gaussian observation noise 只作用于原有轨迹输入。
