@@ -17,10 +17,11 @@ from pbs.perception import (
     cluster_points,
     fit_lshape_boxes,
 )
-from pbs.prediction import ConstantVelocityPredictor, OraclePredictor
+from pbs.prediction import ConstantVelocityPredictor, CTRVPredictor, OraclePredictor
+from pbs.prediction.features import extract_traj_matrix
 from pbs.risk.assessors import NullAssessor, PredictiveAssessor, RiskAssessor
 from pbs.sim.observation import IdentityObservation
-from pbs.sim.policy import HysteresisPolicy, NeverBrakePolicy
+from pbs.sim.policy import HysteresisPolicy, NeverBrakePolicy, StagedBrakingPolicy
 from pbs.sim.simulator import run_sim
 from pbs.types import RiskEstimate
 
@@ -160,7 +161,10 @@ def test_dropout_coasts_briefly_then_retires_and_reacquisition_has_a_new_id():
     coasting = tracker.update([], 0.2)[0]
     assert not coasting.observed
     assert coasting.history.x[-1] > coasting.history.x[-2]
-    assert tracker.update([], 0.3)
+    assert coasting.observed_history == pytest.approx([True, False])
+    coasting.observed_history[:] = False
+    next_coast = tracker.update([], 0.3)
+    assert next_coast[0].observed_history[0]  # returned metadata is isolated
     assert tracker.update([], 0.4) == []
     assert tracker.update([box(5)], 0.5)[0].history.agent_id == "lidar_2"
 
@@ -173,6 +177,86 @@ def test_default_confirmation_requires_two_actual_detections_not_coasted_positio
     assert confirmed.history.v[-1] > 8
     assert confirmed.observed
     assert confirmed.history.t[-1] == 0.2
+
+
+@pytest.mark.parametrize("velocity", [15.0, 0.2, -15.0])
+def test_straight_rear_face_has_motion_heading_and_cv_ctrv_agree(velocity):
+    pipeline = PerceptionPipeline(sensor=Lidar2DSensor(range_noise_std=0))
+    for t in np.arange(0, 0.7, 0.1):
+        histories = pipeline.observe(
+            t_now=float(t),
+            ego_xy=[0, 0],
+            ego_heading=0,
+            current_agent_states=[LidarBody([20 + velocity * t, 0])],
+        )
+        if t == 0:
+            assert not histories
+            assert pipeline.last_frame.detections[0].heading == pytest.approx(np.pi / 2)
+            continue
+        history = histories[0]
+        assert history.t[0] == pytest.approx(0.1)
+        assert np.cos(history.heading) == pytest.approx(np.sign(velocity), abs=1e-8)
+        assert np.sin(history.heading) == pytest.approx(0, abs=1e-8)
+        assert np.diff(np.unwrap(history.heading)) == pytest.approx(0, abs=1e-8)
+        assert CTRVPredictor().predict(history, 40, 0.1) == pytest.approx(
+            ConstantVelocityPredictor().predict(history, 40, 0.1), abs=1e-8
+        )
+        # NN consumes cos/sin of relative heading and lateral velocity too.
+        features = extract_traj_matrix(history)
+        assert features[:, 3] == pytest.approx(0, abs=1e-7)
+        assert features[:, 4] == pytest.approx(1, abs=1e-7)
+        assert features[:, 5] == pytest.approx(0, abs=1e-7)
+
+
+def test_first_motion_after_stationary_confirmation_starts_a_new_causal_segment():
+    tracker = MultiObjectKalmanTracker()
+    tracker.update([box(0, heading=np.pi / 2)], 0)
+    saved = tracker.update([box(0, heading=np.pi / 2)], 0.1)[0]
+    assert saved.history.heading == pytest.approx([0])
+    moving = tracker.update([box(0, 0.2, heading=0)], 0.2)[0]
+    assert moving.history.t == pytest.approx([0.2])
+    assert moving.history.heading == pytest.approx([np.pi / 2])
+    assert saved.history.t == pytest.approx([0.1])
+    assert saved.history.heading == pytest.approx([0])  # no rewrite using later motion
+
+
+def test_review_lead_brake_isolation_has_no_heading_induced_early_ctrv_brake():
+    scene = make_scenario("lead_brake", init_gap=25, rel_v=4, decel=6, t_brake=1, duration=6)
+    logs = {}
+    for name, factory in (("cv", ConstantVelocityPredictor), ("ctrv", CTRVPredictor)):
+        for mode in ("truth", "lidar"):
+            perception = (
+                None
+                if mode == "truth"
+                else PerceptionPipeline(sensor=Lidar2DSensor(range_noise_std=0))
+            )
+            logs[name, mode] = run_sim(
+                scene,
+                PredictiveAssessor(factory()),
+                HysteresisPolicy(),
+                duration=6,
+                horizon=40,
+                perception_model=perception,
+            )
+    for log in logs.values():
+        onset = next(
+            log.t[i] for i, act in enumerate(log.action[: log.executed_steps]) if act == "brake"
+        )
+        assert onset == pytest.approx(1.5)
+        assert log.collision
+        assert log.first_collision_t == pytest.approx(3.764349881796684, abs=1e-8)
+    assert logs["cv", "lidar"].ego_x == pytest.approx(logs["ctrv", "lidar"].ego_x)
+
+
+def test_default_clustering_separates_two_parallel_cars_with_a_one_metre_gap():
+    pipeline = PerceptionPipeline(sensor=Lidar2DSensor(range_noise_std=0))
+    pipeline.observe(
+        t_now=0,
+        ego_xy=[0, 0],
+        ego_heading=0,
+        current_agent_states=[LidarBody([20, 0]), LidarBody([20, 3.5])],
+    )
+    assert len(pipeline.last_frame.detections) == 2
 
 
 def test_saved_track_histories_are_isolated_and_window_is_bounded():
@@ -336,3 +420,61 @@ def test_real_waymo_snapshot_runs_through_the_same_closed_loop_pipeline():
     assert len(pipeline.frames) == len(log.t)
     assert any(frame.tracks for frame in pipeline.frames)
     assert np.isfinite(log.ego_x).all()
+
+
+def test_perception_scans_use_the_configured_collision_footprint_dimensions():
+    scene = make_scenario("lead_brake", init_gap=20, rel_v=4, duration=1)
+    pipeline = PerceptionPipeline(record_frames=True, sensor=Lidar2DSensor(range_noise_std=0))
+    run_sim(
+        scene,
+        NullAssessor(),
+        NeverBrakePolicy(),
+        duration=1,
+        vehicle_length=7,
+        vehicle_width=2,
+        perception_model=pipeline,
+    )
+    assert pipeline.frames[0].points[0] == pytest.approx([16.5, 0])
+
+
+def test_staged_policy_can_consume_lidar_without_changing_its_acceleration_contract():
+    scene = make_scenario("cut_in", gap_d=14, rel_v=4, duration=6)
+    pipeline = PerceptionPipeline(record_frames=True)
+    log = run_sim(
+        scene,
+        PredictiveAssessor(ConstantVelocityPredictor()),
+        StagedBrakingPolicy(),
+        duration=6,
+        horizon=40,
+        perception_model=pipeline,
+    )
+    assert len(pipeline.frames) == len(log.t)
+    assert np.all(log.ego_v >= 0)
+    assert np.any(log.ego_a < 0)
+    assert set(log.action) <= {
+        "cruise",
+        "recover",
+        "soft_brake",
+        "hard_brake",
+        "brake",
+        "coast_zero",
+    }
+
+
+def test_lidar_rejects_truth_id_failsafe_and_still_closes_the_coordinator():
+    class Coordinator:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    coordinator = Coordinator()
+    with pytest.raises(ValueError, match="T6"):
+        run_sim(
+            make_scenario("cut_in"),
+            NullAssessor(),
+            NeverBrakePolicy(),
+            perception_model=PerceptionPipeline(),
+            failsafe_coordinator=coordinator,
+        )
+    assert coordinator.closed

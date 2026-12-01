@@ -27,7 +27,7 @@ class PerceptionPipeline:
         sensor: Lidar2DSensor | None = None,
         tracker: MultiObjectKalmanTracker | None = None,
         *,
-        cluster_distance: float = 1.2,
+        cluster_distance: float = 0.8,
         min_points: int = 3,
         angle_step_deg: float = 1.0,
         record_frames: bool = False,

@@ -15,6 +15,7 @@ class TrackedObject:
     position_covariance: np.ndarray
     observed: bool  # False: a short, explicitly predicted dropout bridge
     box: DetectionBox
+    observed_history: np.ndarray | None = None  # aligned with history.t; diagnostics only
 
 
 @dataclass
@@ -25,6 +26,7 @@ class _Track:
     box: DetectionBox
     missed: int = 0
     hits: int = 1
+    motion_heading: float | None = None
     samples: list[tuple] = field(default_factory=list)
 
 
@@ -32,8 +34,11 @@ class MultiObjectKalmanTracker:
     """Track positions without scene IDs, truth speeds or future samples.
 
     Each scan adds a causal filtered sample; old samples are never smoothed with
-    future data. Tracks coast for max_missed scans, then disappear. Geometric
-    heading has a pi ambiguity; motion supplies direction once speed >= 0.5 m/s.
+    future data. Tracks coast for max_missed scans, then disappear. Trajectory
+    heading always describes estimated velocity, never a detection's geometric
+    axis. Only confirmed samples enter prediction history. Before any motion is
+    observable, heading uses zero as an unknown-direction convention; the first
+    observed motion starts a fresh history segment rather than a fictitious turn.
     """
 
     def __init__(
@@ -133,19 +138,30 @@ class MultiObjectKalmanTracker:
         for track in self._tracks:
             x, y, vx, vy = track.state
             speed = float(np.hypot(vx, vy))
-            heading = float(np.arctan2(vy, vx)) if speed >= 0.5 else track.box.heading
-            track.samples.append((t_now, x, y, speed, heading))
-            track.samples = track.samples[-self.history_length :]
+            if speed > 1e-6:
+                if track.motion_heading is None:
+                    # Earlier zero-speed samples had no observable direction.
+                    # Do not rewrite published history or interpret that initial
+                    # convention as yaw when motion first becomes observable.
+                    track.samples.clear()
+                track.motion_heading = float(np.arctan2(vy, vx))
+            heading = track.motion_heading if track.motion_heading is not None else 0.0
             # A single position cannot reveal velocity. Confirm with another
             # detection before letting a predictor treat the target as stopped.
             if track.hits < self.min_hits:
                 continue
+            track.samples.append((t_now, x, y, speed, heading, track.missed == 0))
+            track.samples = track.samples[-self.history_length :]
             samples = np.asarray(track.samples)
             # Copies isolate the tracker from consumers and saved earlier frames.
             history = Trajectory(*[samples[:, i].copy() for i in range(5)], agent_id=track.track_id)
             result.append(
                 TrackedObject(
-                    history, track.covariance[:2, :2].copy(), track.missed == 0, track.box
+                    history,
+                    track.covariance[:2, :2].copy(),
+                    track.missed == 0,
+                    track.box,
+                    samples[:, 5].astype(bool),
                 )
             )
         self._last_t = float(t_now)

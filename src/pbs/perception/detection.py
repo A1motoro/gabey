@@ -24,7 +24,7 @@ class DetectionBox:
 
 def cluster_points(
     points: np.ndarray,
-    distance_threshold: float = 1.2,
+    distance_threshold: float = 0.8,
     min_points: int = 3,
 ) -> list[np.ndarray]:
     """Connected components of the Euclidean neighbour graph (spatial hash).

@@ -28,6 +28,7 @@ from matplotlib.patches import Polygon
 from pbs.data.perception_scenarios import adjacent_partial_occlusion, occluded_cut_in
 from pbs.data.scenarios import make_scenario
 from pbs.data.womd import load_clip
+from pbs.eval.metrics import brake_activity
 from pbs.perception import Lidar2DSensor, PerceptionPipeline
 from pbs.prediction import NeuralPredictor
 from pbs.risk.assessors import NullAssessor, PredictiveAssessor
@@ -40,6 +41,7 @@ LABELS = {
     "cut_in": "无遮挡切入",
     "occluded_cut_in": "邻道遮挡后切入",
     "adjacent_partial_occlusion": "邻道直行、局部遮挡",
+    "lead_brake": "前车急刹（航向回归）",
     "waymo": "Waymo 轨迹重建",
 }
 SYSTEMS = ("reactive", "cv", "ca", "ctrv", "lr", "nn", "nn_ua")
@@ -59,6 +61,14 @@ def _scenarios(quick):
         "cut_in": make_scenario("cut_in", gap_d=14, rel_v=4, duration=duration),
         "occluded_cut_in": occluded_cut_in(duration=duration),
         "adjacent_partial_occlusion": adjacent_partial_occlusion(duration=duration),
+        "lead_brake": make_scenario(
+            "lead_brake",
+            init_gap=25,
+            rel_v=4,
+            decel=6,
+            t_brake=1,
+            duration=4.0 if quick else 6.0,
+        ),
         "waymo": load_clip(
             ROOT / "tests/fixtures/cases/womd_dangerous_6e86a639df5d4fa1_track1782.npz"
         ),
@@ -104,6 +114,9 @@ def _frame_data(scene, log, frame, index):
             {
                 "id": track.history.agent_id,
                 "observed": track.observed,
+                "observed_history": track.observed_history.tolist(),
+                "motion_heading": float(track.history.heading[-1]),
+                "speed": float(track.history.v[-1]),
                 "trail": _rounded(np.column_stack((track.history.x, track.history.y))),
                 "position_covariance": _rounded(track.position_covariance),
             }
@@ -200,6 +213,7 @@ def main(argv=None):
     parser.add_argument("--systems", nargs="+", choices=SYSTEMS, default=["reactive", "cv", "lr"])
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--beams", type=int, default=720)
+    parser.add_argument("--cluster-distance", type=float, default=0.8)
     parser.add_argument(
         "--noise", type=float, default=0.02, help="range noise standard deviation (m)"
     )
@@ -224,6 +238,7 @@ def main(argv=None):
                             args.beams, range_noise_std=args.noise, seed=args.seed
                         ),
                         record_frames=True,
+                        cluster_distance=args.cluster_distance,
                     )
                 )
                 log = run_sim(
@@ -234,6 +249,8 @@ def main(argv=None):
                     horizon=40,
                     perception_model=pipeline,
                 )
+                activity = brake_activity(log)
+                episodes = activity["episodes"]
                 row = {
                     "scenario": key,
                     "system": system,
@@ -241,6 +258,9 @@ def main(argv=None):
                     "collision": log.collision,
                     "first_collision_t": log.first_collision_t,
                     "first_brake_t": _first_brake(log),
+                    "first_brake_duration_s": episodes[0]["duration_s"] if episodes else 0.0,
+                    "brake_episode_count": activity["total_count"],
+                    "brake_duration_s": activity["total_duration_s"],
                     "min_center_distance_m": log.min_dist,
                     "duration_s": duration,
                     "no_brake_collision_within_duration": no_brake.collision,
@@ -250,6 +270,7 @@ def main(argv=None):
                     "seed": args.seed,
                     "beams": args.beams,
                     "range_noise_std_m": args.noise,
+                    "cluster_distance_m": args.cluster_distance,
                 }
                 rows.append(row)
                 if pipeline is not None:
@@ -266,7 +287,14 @@ def main(argv=None):
                     f"first_brake={row['first_brake_t']}"
                 )
     payload = {
-        "config": {"seed": args.seed, "beams": args.beams, "noise": args.noise},
+        "config": {
+            "seed": args.seed,
+            "beams": args.beams,
+            "noise": args.noise,
+            "cluster_distance": args.cluster_distance,
+            "horizon_steps": 40,
+            "heading_semantics": "confirmed_velocity_direction",
+        },
         "runs": runs,
     }
     serialized = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

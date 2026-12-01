@@ -79,7 +79,7 @@ function draw(){
  for(const tr of f.tracks){const trail=tr.trail.map(xy);for(let i=1;i<trail.length;i++)line(trail[i-1],trail[i],'#8c49bd88',1.5);const p=trail[trail.length-1];ctx.beginPath();ctx.arc(...p,4,0,Math.PI*2);ctx.fillStyle=tr.observed?'#8c49bd':'#bfa5d0';ctx.fill();ctx.font='11px system-ui';ctx.fillText(tr.id+(tr.observed?'':'（暂时丢失）'),p[0]+6,p[1]+15)}
  el('clock').textContent=f.t.toFixed(1)+' s';el('count').textContent=f.points.length+' / '+f.tracks.length;el('speed').textContent=f.ego.v.toFixed(1)+' m/s';el('ttc').textContent=f.ttc===null?'暂无冲突':f.ttc.toFixed(2)+' s';el('action').textContent=f.action==='brake'?'刹车':'巡航';
  el('action').style.color=f.action==='brake'?'#c96422':'#087c78';
- el('comparison').textContent='本次完整运行：使用雷达 '+brake(selected.summary)+'，'+result(selected.summary)+'。同一系统直接读真值时：'+brake(selected.truth_summary)+'，'+result(selected.truth_summary)+'。';
+ el('comparison').textContent='本次完整运行：使用雷达 '+brake(selected.summary)+'，'+result(selected.summary)+'；累计刹车 '+selected.summary.brake_episode_count+' 次、'+selected.summary.brake_duration_s.toFixed(1)+' 秒，首段持续 '+selected.summary.first_brake_duration_s.toFixed(1)+' 秒。同一系统直接读真值时：'+brake(selected.truth_summary)+'，'+result(selected.truth_summary)+'。';
 }
 el('scene').addEventListener('change',setScene);el('system').addEventListener('change',setSystem);
 el('time').addEventListener('input',()=>{stop();draw()});el('truth').addEventListener('change',draw);el('rays').addEventListener('change',draw);
