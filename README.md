@@ -89,6 +89,13 @@ python experiments/exp01_predictor_ade.py --include-lr
 L3 的五模型同切片结果输出至 `outputs/figures/l3-predictors/`；原 exp01 默认四模型入口保留。
 验证与模型限制见 [docs/l3-validation.md](docs/l3-validation.md)。
 
+### 已完成扩展：真实 Waymo 百万窗口训练
+
+固定 h256 网络完成 1,000/10,000/100,000/1,000,000 窗口、三个种子的 12 次训练及闭环评估。
+百万规模 ADE4 为 1.181m，校准仍偏保守，默认模型保持原值。已提交可显式加载的轻量
+NumPy 权重与曲线/CSV 证据，使用模型无需学校 GPU 或重新训练。
+模型加载方法、数据来源、结果与限制见 [百万窗口实验报告](docs/waymo_scaling_million_results.md)。
+
 ### 可选扩展：2D 激光雷达感知
 
 ```powershell
