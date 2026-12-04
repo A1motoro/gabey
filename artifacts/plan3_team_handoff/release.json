@@ -1,0 +1,10 @@
+{
+  "tag": "plan3-waymo-handoff-2026-12-04",
+  "asset_name": "plan3_waymo_team_handoff_2026-12-04.zip",
+  "url": "https://github.com/A1motoro/gabey/releases/download/plan3-waymo-handoff-2026-12-04/plan3_waymo_team_handoff_2026-12-04.zip",
+  "bytes": 612691052,
+  "sha256": "0407dac7190ed666566dfbf6527c3e95e7c1568d3d41348234cba49982874f92",
+  "waymo_train_windows": 994127,
+  "waymo_validation_windows": 2218,
+  "global_train_validation_scene_overlap": 0
+}

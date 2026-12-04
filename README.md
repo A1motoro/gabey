@@ -1,5 +1,13 @@
 # gabey — Predictive Braking Simulator
 
+## Plan3 队友联合训练数据
+
+切换到 `plan3训练代码` 分支后，在仓库根目录运行 `python scripts/download_plan3_handoff.py`，
+即可从 [GitHub Release](https://github.com/A1motoro/gabey/releases/tag/plan3-waymo-handoff-2026-12-04)
+下载并校验约 613MB 的 Waymo 交接包。包含 994,127 个训练窗口及原固定验证集 2,218 个窗口，
+已排除与 LiDAR 验证集重叠的 90 个场景。两份 LiDAR 数据由本分支提供。
+下载后按 [队友交接说明](PLAN3_HANDOFF.md) 使用新的输出目录启动；无需另传原始数据或 SDK 登录资料。
+
 > 给定周围车辆的历史轨迹，预测它们的未来运动，估计 **time-to-collision (TTC)** 并决定是否刹车；通过参数化场景的批量仿真，找出该 AEB 系统的 **failure boundary**。
 
 ## 课程与团队
