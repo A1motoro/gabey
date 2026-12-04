@@ -60,6 +60,8 @@ primary 各模型无碰撞，synthetic 各真实 NN 无碰撞或误刹。CV 的 
 
 提交的单模型为百万规模 seed=44，按固定验证集 ADE4 最小、NLL 和种子作平局判定选择，未根据闭环结果选种子。其 ADE4=1.1758m、NLL=0.7022，SHA256 为 `1b7c556cdb87359dfa16f7298a0a534f2ec8dd13ca7fb14464b9e072f61220e0`。所有 12 次导出权重的 NumPy/PyTorch 最大差值不超过 `2.69e-5`，选择记录见 [selected_model.json](../artifacts/waymo_scaling_million/selected_model.json)。
 
-原实验完成后完整回归为 614 个测试通过，Ruff 与 Git diff 检查通过，见 [实验验证记录](../artifacts/waymo_scaling_million/validation_checks.json)。数据、验证文件、逐分片 CRC 与 SHA256 均已核对；最大子集导出的较小前缀与原始各规模子集完全一致，复现不会重新抽样改变数据。
+原实验完成时回归为 614 个测试通过，见 [原实验验证记录](../artifacts/waymo_scaling_million/validation_checks.json)；这是历史记录，发布版另有模型/下载器兼容性测试，独立 worktree 记录为 619 passed、2 skipped。当前修订的可复现命令、完整回归结果与跳过原因统一记录在 [PR #28 复核验证](pr28_review_validation.md)，不再将历史实验测试数作为当前版本结果。数据、验证文件、逐分片 CRC 与 SHA256 均已核对；最大子集导出的较小前缀与原始各规模子集完全一致，复现不会重新抽样改变数据。
+
+下载器现会查询官方分片大小，仅跳过大小完全一致的已有文件；空文件、截短或过长文件通过 `.part` 重新下载并成功后原子替换，失败保留原文件与可恢复分块。同长度内容损坏仍由提取阶段默认开启的 TFRecord CRC32C 检查发现，大小一致不代表内容校验已通过。
 
 窗口相互重叠，N 不等于独立场景数；误差棒是种子标准差。固定轮数下大 N 同时增加梯度更新次数，所以本实验反映数据与计算量共同增长，不能单独证明普遍 scaling law。固定验证集较小，结论仅适用于本文的取样范围和测试协议。操作与可选复现步骤见 [工作流程](waymo_gpu_workflow.md)。

@@ -254,22 +254,26 @@ def main() -> int:
     CHUNK = args.chunk_mb * 1024 * 1024
 
     targets = []
+    sizes = {}
+    print(f"resolving sizes for {args.count} shard(s)...")
     for idx in range(args.first, args.first + args.count):
         final = out / f"{args.split}.tfrecord-{idx:05d}-of-{args.total:05d}"
-        if final.exists() and final.stat().st_size > 0:
-            print(f"[skip] {final.name} already present ({final.stat().st_size:,} bytes)")
+        url = object_url(args.split, idx, args.total)
+        size = remote_size(url)
+        if size <= 0:
+            raise ValueError(f"Invalid remote size for {final.name}: {size}")
+        if final.is_file() and final.stat().st_size == size:
+            print(f"[skip] {final.name} matches remote size ({size:,} bytes)")
             continue
-        targets.append((idx, object_url(args.split, idx, args.total), final))
+        if final.is_file():
+            print(f"[repair] {final.name}: {final.stat().st_size:,}/{size:,} bytes")
+        targets.append((idx, url, final))
+        sizes[idx] = size
+        print(f"  {final.name}: {size:,} bytes")
 
     if not targets:
         print("nothing to do")
         return 0
-
-    print(f"resolving sizes for {len(targets)} shard(s)...")
-    sizes = {}
-    for idx, url, final in targets:
-        sizes[idx] = remote_size(url)
-        print(f"  {final.name}: {sizes[idx]:,} bytes")
 
     progress_dir = out / ".download-progress"
     progress_dir.mkdir(parents=True, exist_ok=True)
