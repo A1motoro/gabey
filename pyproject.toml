@@ -31,6 +31,6 @@ target-version = "py310"
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.setuptools.package-data]
-"pbs.demo" = ["static/*.html", "static/*.css", "static/*.js"]
+"pbs.demo" = ["static/*.html", "static/*.css", "static/*.js", "snapshots.zip"]
 "pbs.data" = ["womd.desc"]
 "pbs.prediction" = ["weights/*.npz"]
