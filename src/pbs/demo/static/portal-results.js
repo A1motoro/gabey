@@ -18,7 +18,7 @@ const pages = {
   exp09: "The collision-free rate is the share of hazardous scenarios with neither front nor rear contact. Results depend on the follower model.",
 };
 
-const colors = { "No braking needed": "#8250df", "Collision avoided": "#1a7f37", "Collision": "#cf222e", "Late contact": "#bc4c00" };
+const colors = { "No braking needed": "#b3bac2", "Collision avoided": "#1a7f37", "Collision": "#c9302c", "Late contact": "#e08a2c" };
 const xy = (rows, x, y, group) => rows.filter((row) => Number.isFinite(number(row[x])) && Number.isFinite(number(row[y])))
   .map((row) => ({ x: number(row[x]), y: number(row[y]), group: row[group] }));
 const grouped = (rows, key) => Object.groupBy
@@ -246,8 +246,8 @@ function lidarReplay(run) {
     ["LiDAR first brake", run.summary.first_brake_t == null ? "No braking" : fmt(run.summary.first_brake_t) + " s"],
     ["First LiDAR braking episode", fmt(run.summary.first_brake_duration_s) + " s"],
   ]);
-  const legendItems = [["#697787", "Ground-truth vehicles"], ["#0969da", "Ego vehicle"], ["#028775", "Scan points"],
-    ["#bc4c00", "Detection boxes"], ["#8250df", "Tracks"]];
+  const legendItems = [["#9aa6b2", "Ground-truth vehicles"], ["#5aa2ff", "Ego vehicle"], ["#3ddc97", "Scan points"],
+    ["#ff9f4a", "Detection boxes"], ["#c69cff", "Tracks"]];
   const legend = element("div", { className: "lidar-legend" }, legendItems.map(([color, name]) =>
     element("span", {}, [element("i", { className: "swatch", style: "--series:" + color }), name])));
   const ctx = canvas.getContext("2d");
@@ -255,13 +255,17 @@ function lidarReplay(run) {
     const frame = run.frames[index];
     const scale = 18;
     const point = ([x, y]) => [135 + (x - frame.ego.xy[0]) * scale, 193 - (y - frame.ego.xy[1]) * scale];
-    ctx.fillStyle = "#f6f8fa";
+    ctx.fillStyle = "#1b2228";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = "#d1d9e0";
+    // Ego frame reference: the ego lane centred on the ego vehicle.
+    const [, laneMid] = point([frame.ego.xy[0], frame.ego.xy[1]]);
+    ctx.fillStyle = "rgba(90,162,255,.07)";
+    ctx.fillRect(0, laneMid - 1.75 * scale, canvas.width, 3.5 * scale);
+    ctx.strokeStyle = "rgba(255,255,255,.08)";
     ctx.setLineDash([5, 6]);
     for (let x = 135; x < 1000; x += 90) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 345); ctx.stroke();
-      ctx.fillStyle = "#59636e";
+      ctx.fillStyle = "#8b97a3";
       ctx.font = "14px system-ui";
       ctx.fillText(((x - 135) / scale) + " m", x + 5, 328);
     }
@@ -276,16 +280,16 @@ function lidarReplay(run) {
       ctx.strokeRect(-scale * length / 2, -scale * width / 2, scale * length, scale * width);
       ctx.restore();
     };
-    box(frame.ego.xy, frame.ego.heading, 5, 2.5, "#0969da");
-    frame.truth.forEach((item) => box(item.center, item.heading, 5, 2.5, "#697787", true));
-    ctx.fillStyle = "#028775";
+    box(frame.ego.xy, frame.ego.heading, 5, 2.5, "#5aa2ff");
+    frame.truth.forEach((item) => box(item.center, item.heading, 5, 2.5, "#9aa6b2", true));
+    ctx.fillStyle = "#3ddc97";
     for (const value of frame.points) {
       const [x, y] = point(value);
       ctx.fillRect(x - 1.65, y - 1.65, 3.3, 3.3);
     }
-    frame.detections.forEach((item) => box(item.center, item.heading, item.length, item.width, "#bc4c00"));
+    frame.detections.forEach((item) => box(item.center, item.heading, item.length, item.width, "#ff9f4a"));
     for (const track of frame.tracks) {
-      ctx.strokeStyle = "#8250df";
+      ctx.strokeStyle = "#c69cff";
       ctx.lineWidth = 2.5;
       ctx.setLineDash(track.observed ? [] : [4, 4]);
       ctx.beginPath();

@@ -36,6 +36,83 @@ export function switchLanguage(next) {
 
 const chinese = new Map(String.raw`
 Experiment Hub|实验中心
+What did the network learn from real traffic?|网络从真实交通中学到了什么？
+A physics-anchored residual network trained on one million Waymo windows.|以物理先验为锚的残差网络，用 100 万个 Waymo 窗口训练。
+Watch the trained model forecast a cut-in|看训练好的模型实时预测切入
+Every 0.1 s each model sees one second of history and predicts the next three.|每 0.1 s，各模型读取 1 s 历史并预测未来 3 s。
+← Previous|← 上一页
+Next →|下一页 →
+← / → · F full screen|← / → 翻页 · F 全屏
+Catalog|实验目录
+Trained NN|训练好的神经网络
+A residual network trained on one million Waymo windows corrects the constant-velocity forecast and reports its uncertainty.|用 100 万个 Waymo 窗口训练的残差网络，在匀速预测的基础上修正轨迹，并给出不确定度。
+Loading model card…|正在读取模型信息…
+INPUTS · AGENT FRAME|输入 · 目标车坐标系
+Agent history|目标车历史
+10 frames × 6 features\nposition, velocity, heading\n= 60 values|10 帧 × 6 个特征\n位置、速度、航向\n共 60 维
+Lane ahead|前方车道
+offset, heading, curvature\n+ 7 look-ahead points\n= 20 values|横向偏移、航向、曲率\n+ 7 个前视点\n共 20 维
+Stem|输入层
+Linear 80 → 256\nLayerNorm · SiLU|线性层 80 → 256\nLayerNorm · SiLU
+Residual block ×2|残差块 ×2
+h + Linear(SiLU(LN(\n  Linear(h))))\nwidth 256|h + Linear(SiLU(LN(\n  Linear(h))))\n宽度 256
+Mean head|均值头
+Linear 256 → 40 × 2\nΔ correction per step|线性层 256 → 40 × 2\n逐步修正量 Δ
+σ head|σ 头
+softplus + 0.05\nclip to [0.05, 5] m|softplus + 0.05\n截断到 [0.05, 5] m
+CV anchor|匀速锚点
+constant-velocity path\nfrom the last two frames|由最近两帧外推\n的匀速轨迹
+Mean path μ|均值轨迹 μ
+40 steps · 4 s in (x, y)|40 步 · 4 s 的 (x, y)
+Uncertainty σ|不确定度 σ
+σ_lon, σ_lat per step|每步的 σ_纵向、σ_横向
+Loss: Smooth-L1 warm-up,|损失：先 Smooth-L1 预热，
+then Gaussian NLL|再用高斯负对数似然
+Model architecture: history and lane features feed a 256-wide stem and two residual blocks; a mean head corrects the constant-velocity anchor and a σ head outputs uncertainty.|模型结构：历史与车道特征经 256 宽输入层和两个残差块；均值头修正匀速锚点，σ 头输出不确定度。
+parameters · 256 wide, 2 residual blocks|个参数 · 宽 256，2 个残差块
+parameters · synthetic-trained checkpoint|个参数 · 合成数据训练的权重
+training windows from {scenes} Waymo scenes|个训练窗口，来自 {scenes} 个 Waymo 场景
+WOMD v1.2 processed ({shards} shards)|已处理的 WOMD v1.2（{shards} 个分片）
+epochs: Smooth-L1 warm-up + Gaussian NLL · batch {batch}|轮：Smooth-L1 预热 + 高斯 NLL · 批大小 {batch}
+4 s ADE on {count} held-out windows|在 {count} 个留出窗口上的 4 s ADE
+per forward pass in pure NumPy · trained on {gpu}|纯 NumPy 单次前向耗时 · 训练于 {gpu}
+The recorded Waymo scaling study (artifacts/waymo_scaling_million) is not in this checkout.|当前代码中没有 Waymo 数据规模实验记录（artifacts/waymo_scaling_million）。
+Forecast error falls as real data grows · {gain}% below CV at 1M|真实数据越多，预测误差越低 · 100 万窗口时比 CV 低 {gain}%
+4 s ADE on the frozen validation set ({windows} windows, {scenes} scenes). Mean of {seeds} training seeds; seed SD ≤ {sd} m.|冻结验证集上的 4 s ADE（{windows} 个窗口，{scenes} 个场景）。{seeds} 个训练种子的均值；种子标准差 ≤ {sd} m。
+Training windows (log scale)|训练窗口数（对数刻度）
+ADE over 4 s (m)|4 s 平均位移误差（m）
+{n} windows · ADE {ade} m ± {sd}|{n} 个窗口 · ADE {ade} m ± {sd}
+Constant velocity {value} m|匀速预测 {value} m
+NN trained on synthetic data {value} m|合成数据训练的 NN {value} m
+Constant velocity (CV)|匀速预测（CV）
+NN · synthetic-trained|NN · 合成数据训练
+NN · Waymo 1M-trained|NN · Waymo 100 万窗口训练
+NN · synthetic|NN · 合成数据
+NN · Waymo 1M|NN · Waymo 100 万
+Forecast scene|预测场景
+Overhead view: observed history, the true future and each model's forecast|俯视图：观测历史、真实未来与各模型预测
+Show σ ellipses|显示 σ 椭圆
+Error at this moment|当前时刻误差
+Error vs look-ahead|误差随预测时长变化
+This clip · mean 3 s ADE|本片段 · 3 s 平均 ADE
+All Waymo cut-in fixtures · mean 3 s ADE|全部 Waymo 切入片段 · 3 s 平均 ADE
+Forecast time|预测时刻
+Playback speed|播放速度
+Scene|场景
+True future|真实未来
+Running the models…|正在运行模型…
+Recorded Waymo agent · open loop: forecasts never see the future, ego shown cruising|Waymo 真实轨迹 · 开环：预测看不到未来，自车按匀速显示
+Synthetic cut-in · open loop: forecasts never see the future, ego shown cruising|合成切入 · 开环：预测看不到未来，自车按匀速显示
+t = {time} s · {truth} s of truth|t = {time} s · 真值 {truth} s
+Forecast error against look-ahead time|预测误差随预测时长的变化
+Lowest error per clip: {wins} · {count} clips|各片段误差最低者：{wins} · 共 {count} 个片段
+Ego|自车
+Target|目标车
+Cut-in|切入车
+Same scale in both views. Grey car: the cut-in vehicle. Brake lights glow while the system brakes.|两侧比例尺相同。灰色车为切入车，系统制动时刹车灯亮起。
+Synthetic cut-in · 20 m gap · 5 m/s|合成切入 · 车距 20 m · 5 m/s
+Waymo · hazardous cut-in|Waymo · 危险切入
+Waymo · false-braking case|Waymo · 误刹案例
 Experiment Catalog|实验目录
 gabey Experiment Catalog|gabey 实验目录
 Presentation|答辩展示
@@ -345,6 +422,9 @@ Jump to {system} contact|跳至 {system} 首次接触
 
 export function t(message, values = {}) {
   if (typeof message !== "string") return message;
-  const localized = language === "zh-CN" ? (chinese.get(message) ?? message) : message;
+  // Entries keep multi-line labels on one line with a literal "\n".
+  const localized = language === "zh-CN"
+    ? (chinese.get(message) ?? chinese.get(message.replaceAll("\n", "\\n"))?.replaceAll("\\n", "\n") ?? message)
+    : message;
   return localized.replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(values, key) ? String(values[key]) : match);
 }

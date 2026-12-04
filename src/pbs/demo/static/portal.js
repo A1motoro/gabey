@@ -2,6 +2,7 @@ import { language, switchLanguage, t } from "./portal-i18n.js";
 import { element } from "./portal-charts.js";
 import { readLiveGrid, renderResults } from "./portal-results.js";
 import { createLiveGrid } from "./portal-live-grid.js";
+import { forecastSlide, heroCanvas, modelSlide } from "./portal-model.js";
 
 const content = document.querySelector("#content");
 const header = document.querySelector("#header");
@@ -23,6 +24,10 @@ const slides = [
     subtitle: "Change the system and threshold to see how initial gap and relative speed affect the outcome." },
   { key: "lead-time", id: "exp05", title: "How much earlier do predictors brake?",
     subtitle: "Lead time is measured only in scenarios where both systems brake." },
+  { key: "model", custom: modelSlide, title: "What did the network learn from real traffic?",
+    subtitle: "A physics-anchored residual network trained on one million Waymo windows." },
+  { key: "forecast", custom: forecastSlide, title: "Watch the trained model forecast a cut-in",
+    subtitle: "Every 0.1 s each model sees one second of history and predicts the next three." },
   { key: "waymo", id: "exp07", title: "What does braking look like on recorded roads?",
     subtitle: "Compare a hazardous cut-in and a case of false braking on Waymo clips." },
   { key: "lidar", id: "exp08", title: "What can LiDAR see through occlusion?",
@@ -350,12 +355,16 @@ function detail(experiment) {
 
 function intro() {
   return element("section", { className: "intro" }, [
-    element("p", { className: "intro-question", text: "Prediction can help the system brake early enough to avoid a collision. It can also trigger unnecessary braking. How do we measure both outcomes?" }),
+    element("div", { className: "intro-hero" }, [
+      element("p", { className: "intro-question", text: "Prediction can help the system brake early enough to avoid a collision. It can also trigger unnecessary braking. How do we measure both outcomes?" }),
+      heroCanvas(),
+    ]),
     element("div", { className: "mechanisms" }, [
-      ["Reactive", "Estimates time to collision from the current longitudinal gap and relative speed of vehicles already in the ego lane."],
-      ["Predictive", "Forecasts nearby vehicles' motion in two dimensions and checks whether a cut-in will cross the ego vehicle's path."],
-      ["Oracle", "Uses the simulated future trajectory to benchmark how many collisions could be avoided with perfect foresight."],
-    ].map(([name, text]) => element("article", { className: "panel" }, [
+      ["reactive", "Reactive", "Estimates time to collision from the current longitudinal gap and relative speed of vehicles already in the ego lane."],
+      ["cv", "Predictive", "Forecasts nearby vehicles' motion in two dimensions and checks whether a cut-in will cross the ego vehicle's path."],
+      ["nn_waymo", "Trained NN", "A residual network trained on one million Waymo windows corrects the constant-velocity forecast and reports its uncertainty."],
+      ["oracle", "Oracle", "Uses the simulated future trajectory to benchmark how many collisions could be avoided with perfect foresight."],
+    ].map(([key, name, text]) => element("article", { className: "panel mechanism", "data-system": key }, [
       element("h3", { text: name }), element("p", { text }),
     ]))),
     element("p", { className: "muted", text: "Each scenario is also run without braking. Collisions and false braking are counted separately." }),
@@ -384,31 +393,51 @@ function goToSlide(index) {
   location.assign(slideHref(index));
 }
 
+function toggleFullScreen(event) {
+  const target = event?.currentTarget;
+  (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())
+    ?.catch?.(() => { if (target) target.textContent = t("Use browser full screen"); });
+}
+
 function showSlide(experiments) {
   const index = slideIndex();
   const slide = slides[index];
   const experiment = experiments.find(({ id }) => id === slide.id);
   const stage = element("div", { className: "stage-content" }, [
-    experiment ? experimentBody(experiment, { focused: true }) : intro(),
+    slide.custom ? slide.custom() : experiment ? experimentBody(experiment, { focused: true }) : intro(),
   ]);
   const jump = element("select", { "aria-label": "Jump to slide" }, slides.map(({ title }, slideNumber) =>
     element("option", { value: slideNumber, text: (slideNumber + 1) + ". " + t(title) })));
   jump.value = index;
   jump.addEventListener("change", () => goToSlide(Number(jump.value)));
-  const previous = index > 0 ? link(slideHref(index - 1), "Previous", "button") : element("span");
+  const previous = index > 0 ? link(slideHref(index - 1), "← Previous", "button") : element("span", { className: "button-placeholder" });
   const next = index < slides.length - 1
-    ? link(slideHref(index + 1), "Next", "button primary")
+    ? link(slideHref(index + 1), "Next →", "button primary")
     : link("/experiments", "Back to Experiments", "button primary");
+  const progress = element("div", { className: "deck-progress", "aria-hidden": "true" },
+    slides.map((_, i) => element("a", { href: slideHref(i), className: i === index ? "current" : i < index ? "done" : "", tabindex: "-1" })));
+  const languages = element("div", { className: "language-picker", role: "group", "aria-label": "Language" });
+  for (const [code, display] of [["en", "EN"], ["zh-CN", "中文"]]) {
+    const toggle = button(display, () => switchLanguage(code));
+    toggle.setAttribute("lang", code);
+    toggle.setAttribute("aria-pressed", String(code === language));
+    languages.append(toggle);
+  }
+  const counter = String(index + 1).padStart(2, "0") + " / " + String(slides.length).padStart(2, "0");
   return element("div", { className: "slide-shell" }, [
-    element("article", { className: "stage", "aria-label": "Presentation slide" }, [
+    element("article", { className: "stage", "aria-label": "Presentation slide", "data-slide": slide.key }, [
       element("header", { className: "stage-header" }, [
+        element("p", { className: "stage-eyebrow", text: counter }),
         element("h1", { text: slide.title }), element("p", { text: slide.subtitle }),
       ]),
       stage,
     ]),
     element("nav", { className: "chapter-controls", "aria-label": "Chapter Navigation" }, [
-      previous, jump,
-      element("span", { className: "muted", text: t("{current} / {total} · ← / → to navigate", { current: index + 1, total: slides.length }) }),
+      previous, jump, progress,
+      element("span", { className: "muted nav-hint", text: "← / → · F full screen" }),
+      languages,
+      link("/experiments", "Catalog", "button quiet"),
+      button("Full Screen", toggleFullScreen, "fullscreen quiet"),
       next,
     ]),
   ]);
@@ -426,15 +455,18 @@ function route(experiments) {
 
 if (showcase) {
   document.addEventListener("fullscreenchange", () => {
-    const toggle = document.querySelector(".fullscreen");
-    if (toggle) toggle.textContent = t(document.fullscreenElement ? "Exit Full Screen" : "Full Screen");
+    for (const toggle of document.querySelectorAll(".fullscreen")) {
+      toggle.textContent = t(document.fullscreenElement ? "Exit Full Screen" : "Full Screen");
+    }
   });
   document.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-        event.target.closest?.("input,select,textarea,button,a,[tabindex]:not(main)")) return;
-    const direction = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    const next = slideIndex() + direction;
-    if (direction && next >= 0 && next < slides.length) {
+        event.target.closest?.("input,select,textarea,[contenteditable]")) return;
+    if (event.key.toLowerCase() === "f") { event.preventDefault(); toggleFullScreen(); return; }
+    const forward = ["ArrowRight", "PageDown"].includes(event.key), backward = ["ArrowLeft", "PageUp"].includes(event.key);
+    const direction = forward ? 1 : backward ? -1 : 0;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? slides.length - 1 : slideIndex() + direction;
+    if ((direction || ["Home", "End"].includes(event.key)) && next >= 0 && next < slides.length && next !== slideIndex()) {
       event.preventDefault();
       goToSlide(next);
     }

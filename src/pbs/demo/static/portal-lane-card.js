@@ -1,50 +1,28 @@
 import { t } from "./portal-i18n.js";
-import { element, fmt, label, metrics, selectField } from "./portal-charts.js";
+import { ENTITY_COLORS, element, fmt, label, metrics, selectField } from "./portal-charts.js";
+import { burst, car, context, road, scaleBar, shade, view } from "./portal-road.js";
 import { btn, playback } from "./portal-playback.js";
 
-const ROAD = { width: 750, height: 230, origin: 195, scale: 10, markerSpacing: 10 };
+const VIEW_METRES = 46;
+const LANES = [-1.75, 1.75, 5.25];
 
-function drawRoad(ctx, egoX) {
-  const { width, height, origin, scale, markerSpacing } = ROAD;
-  ctx.fillStyle = "#3b4859";
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#273444";
-  ctx.fillRect(0, 25, width, 162);
-  ctx.fillStyle = "#eef3f8";
-  ctx.fillRect(0, 24, width, 2);
-  ctx.fillRect(0, 186, width, 2);
-  ctx.font = "600 13px system-ui";
-  const leftEdge = egoX - origin / scale;
-  const rightEdge = leftEdge + width / scale;
-  const first = Math.floor(leftEdge / markerSpacing) * markerSpacing;
-  for (let meters = first; meters <= rightEdge; meters += markerSpacing) {
-    const x = origin + (meters - egoX) * scale;
-    ctx.fillStyle = "#e2e9f0";
-    ctx.fillRect(x, 104, 48, 3);
-    ctx.fillRect(x - 2, 10, 4, 8);
-    ctx.fillRect(x - 2, 193, 4, 7);
-    ctx.fillStyle = "#d7e0eb";
-    ctx.fillText(meters + " m", x + 6, 213);
+function drawLane(canvas, state) {
+  canvas.lastState = state;
+  if (!canvas.resizeWatch) {
+    // The first frame can be drawn before the card is in the page; redraw once it has a size.
+    canvas.resizeWatch = new ResizeObserver(() => drawLane(canvas, canvas.lastState));
+    canvas.resizeWatch.observe(canvas);
   }
-}
-
-function drawReplayVehicle(ctx, x, y, heading, color, braking = false) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-heading);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(-25, -13, 50, 26, 5);
-  ctx.fill();
-  ctx.fillStyle = "#fff9";
-  ctx.fillRect(8, -10, 8, 20);
-  if (braking) {
-    ctx.shadowColor = "#ff585f";
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = "#ff585f";
-    for (const offset of [-9, 4]) ctx.fillRect(-29, offset, 8, 5);
-  }
-  ctx.restore();
+  const { egoX, egoY, egoHeading, agentX, agentY, agentHeading, color, braking, contact } = state;
+  const [ctx, width, height] = context(canvas);
+  if (!width || !height) return;
+  const scale = Math.min(width / VIEW_METRES, height / 10.5);
+  const v = view(width, height, egoX + (width * 0.2) / scale, 1.75, scale);
+  road(ctx, v, { lines: LANES.map((y) => [[v.cx - 300, y], [v.cx + 300, y]]), lane: 3.5, mapped: false });
+  car(ctx, v, agentX, agentY, agentHeading, { color: "#8a96a2", label: t("Cut-in") });
+  car(ctx, v, egoX, egoY, egoHeading, { color, brake: braking ? "hard" : "off", label: t("Ego") });
+  if (contact) burst(ctx, v, (egoX + agentX) / 2, (egoY + agentY) / 2);
+  scaleBar(ctx, v);
 }
 
 function renderRoadReplay(replay) {
@@ -56,7 +34,7 @@ function renderRoadReplay(replay) {
     const mode = element("strong", { className: "replay-mode" });
     const readings = element("span", { className: "replay-readings" });
     const bar = element("span", { className: "replay-speed-fill" });
-    const canvas = element("canvas", { width: ROAD.width, height: ROAD.height,
+    const canvas = element("canvas", { className: "lane-canvas",
       "aria-label": t("{system} overhead follow-camera view", { system: label(key) }) });
     const panel = element("div", { className: "replay-side" }, [
       element("div", { className: "replay-side-heading" }, [element("h4", { text: label(key) }), mode]),
@@ -88,13 +66,11 @@ function renderRoadReplay(replay) {
       const egoX = at(side.x);
       const speed = at(side.v);
       const braking = !stopped && side.action[k] === "brake";
-      const ctx = canvas.getContext("2d");
-      const x = (value) => ROAD.origin + (value - egoX) * ROAD.scale;
-      const y = (value) => 147 - value * 23.4;
-      drawRoad(ctx, egoX);
-      drawReplayVehicle(ctx, x(at(agent.x)), y(at(agent.y)), at(agent.heading), "#a475f9");
-      drawReplayVehicle(ctx, ROAD.origin, y(at(side.y)), at(side.heading),
-        key === "reactive" ? "#4e91e9" : "#32a164", braking);
+      drawLane(canvas, {
+        egoX, egoY: at(side.y), egoHeading: at(side.heading),
+        agentX: at(agent.x), agentY: at(agent.y), agentHeading: at(agent.heading),
+        color: shade(ENTITY_COLORS[key] || "#1f6fd1", -.1), braking, contact: stopped,
+      });
 
       panel.dataset.motion = stopped ? "contact" : braking ? "braking" : "cruising";
       const action = t(stopped ? "Contact · Frozen" : braking ? "Braking" : "Cruising");
@@ -118,7 +94,7 @@ function renderRoadReplay(replay) {
   });
   return element("div", { className: "replay" }, [
     summary,
-    element("p", { className: "muted follow-note", text: "Same scale in both views. Road markers every 10 m. Purple shows the cut-in vehicle." }),
+    element("p", { className: "muted follow-note", text: "Same scale in both views. Grey car: the cut-in vehicle. Brake lights glow while the system brakes." }),
     element("div", { className: "replay-sides" }, sides.map(({ panel }) => panel)),
     frames.controls,
     element("div", { className: "event-buttons" }, eventButtons),

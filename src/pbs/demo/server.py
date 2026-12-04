@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from pbs.demo.model import fixture_summary, forecast_scenes, model_card, open_loop_forecasts
 from pbs.demo.portal import RUNS
 from pbs.demo.portal_catalog import EXPERIMENTS
 from pbs.demo.service import get_config, simulate
@@ -33,6 +34,8 @@ ASSETS = {
     "/portal-live-grid.js": ("portal-live-grid.js", "text/javascript"),
     "/portal-lane-card.js": ("portal-lane-card.js", "text/javascript"),
     "/portal-playback.js": ("portal-playback.js", "text/javascript"),
+    "/portal-road.js": ("portal-road.js", "text/javascript"),
+    "/portal-model.js": ("portal-model.js", "text/javascript"),
 }
 
 
@@ -53,6 +56,10 @@ class DemoHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/config":
             self.json_response(200, get_config())
+        elif path == "/api/model":
+            self.json_response(
+                200, {**model_card(), "scenes": forecast_scenes(), "fixtures": fixture_summary()}
+            )
         elif path == "/api/portal":
             self.json_response(200, [experiment.public() for experiment in EXPERIMENTS.values()])
         elif path.startswith("/api/portal/"):
@@ -96,7 +103,8 @@ class DemoHandler(BaseHTTPRequestHandler):
             else:
                 self.portal_response(self.path, start=True)
             return
-        if self.path != "/api/simulate":
+        handlers = {"/api/simulate": simulate, "/api/forecast": forecast}
+        if self.path not in handlers:
             self.json_response(404, {"error": "Not found."})
             return
         # No cross-origin requests that could consume local simulation resources.
@@ -109,7 +117,7 @@ class DemoHandler(BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError("Send a JSON parameter object of at most 4096 bytes.")
             config = json.loads(self.rfile.read(length))
-            result = simulate(config)
+            result = handlers[self.path](config)
         except (ValueError, TypeError, UnicodeError) as exc:
             self.json_response(400, {"error": str(exc)})
             return
@@ -118,6 +126,16 @@ class DemoHandler(BaseHTTPRequestHandler):
             self.json_response(500, {"error": "Simulation failed. Check the terminal and retry."})
             return
         self.json_response(200, result)
+
+
+def forecast(config):
+    """Open-loop forecasts for one presentation scene: {"scene_id": key from /api/model}."""
+    if not isinstance(config, dict) or set(config) - {"scene_id"}:
+        raise ValueError("Send {\"scene_id\": ...} only.")
+    scene_id = config.get("scene_id", "synthetic")
+    if scene_id not in forecast_scenes():
+        raise ValueError(f"Unknown scene_id: {scene_id}")
+    return open_loop_forecasts(scene_id)
 
 
 def main(argv=None):
