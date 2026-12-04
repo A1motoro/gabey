@@ -188,6 +188,8 @@ def test_http_assets_errors_and_results(tmp_path):
             assert 'id="mode-events"' in presentation
             assert 'id="mode-full"' in presentation
             assert '<details id="advanced-parameters" open>' in presentation
+            assert 'id="left_input"' in presentation
+            assert 'id="point-layer"' in presentation
             assert 'href="/"' in presentation
         with urlopen(Request(base + "/api/simulate", data=b"{}")) as response:
             result = json.load(response)
