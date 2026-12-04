@@ -1,0 +1,158 @@
+{
+  "title": "Plan 3: LiDAR-Robust Neural Predictor (Perception-Aware Domain Randomization)",
+  "branch": "feat/nn-lidar-robust",
+  "selected_checkpoint": {
+    "run": "run4_highd_sim_womd_n00",
+    "path": "src/pbs/prediction/weights/waymo_nn_lidar.npz",
+    "sha256": "2934d6687950d16a1c8b30a48110d6f4f304c0d7485d0b8aea0646384fba2dd1",
+    "architecture": "PhysicsAnchoredResMLP",
+    "hidden_dim": 256,
+    "n_params": 326560,
+    "size_mb": 1.1635,
+    "input_dim": 80,
+    "horizon": 40,
+    "dt_s": 0.1,
+    "numpy_parity_max_diff": 3.97e-05,
+    "local_e2e_latency_ms": 0.231,
+    "cluster_mlp_latency_ms": 0.71984,
+    "cluster_e2e_latency_ms": 2.0058,
+    "best_epoch": 47,
+    "train_time_s": 104.46,
+    "noise_prob": 0.0
+  },
+  "dataset_run4": {
+    "label_mode": "displacement",
+    "val_ratio": 0.2,
+    "stride_steps": 3,
+    "train_samples": 154872,
+    "val_samples": 39957,
+    "train_unique_scenarios": 3893,
+    "val_unique_scenarios": 976,
+    "train_val_scenario_overlap": 0,
+    "frozen_test_ids_count": 12,
+    "frozen_test_ids_leaked": 0,
+    "highd": {
+      "n_recordings": 60,
+      "train_recordings": 48,
+      "val_recordings": 12,
+      "train_samples": 24650,
+      "val_samples": 6395
+    },
+    "womd_tfrecord": {
+      "n_shards_used": 15,
+      "shard_range": "training.tfrecord-00057..00071-of-01000",
+      "n_scenarios": 800,
+      "n_train_scenarios": 640,
+      "n_val_scenarios": 160,
+      "womd_clean_ratio": 0.25,
+      "min_ego_speed": 2.0,
+      "train_lidar_samples": 65349,
+      "train_clean_samples": 17220,
+      "val_lidar_samples": 16935,
+      "val_clean_samples": 4830
+    },
+    "simulator_by_kind_train": {
+      "clean_mix": 10800,
+      "lidar_cut_in": 5761,
+      "lidar_lead_brake": 3584,
+      "lidar_occluded_cut_in": 12217,
+      "lidar_partial_occlusion_straight": 15291
+    }
+  },
+  "open_loop_ablation": [
+    {
+      "run": "run0_ablation_highd_only",
+      "label": "Run 0: highD-only (pre-fix absolute label, noise=0.3)",
+      "noise_prob": 0.3,
+      "val_ade_2s": 1.2033,
+      "val_ade_4s": 1.8636,
+      "val_nll": 2.3821,
+      "cov_1sigma_lat": 0.8261,
+      "synth_ade_2s": 2.2427,
+      "noisy_ade_2s": 2.1807,
+      "eligible": false
+    },
+    {
+      "run": "run1_highd_fixed",
+      "label": "Run 1: highD-only (fixed displacement, noise=0.3)",
+      "noise_prob": 0.3,
+      "val_ade_2s": 0.556,
+      "val_ade_4s": 1.3849,
+      "val_nll": 1.4893,
+      "cov_1sigma_lat": 0.8456,
+      "synth_ade_2s": 0.5438,
+      "noisy_ade_2s": 0.755,
+      "eligible": false
+    },
+    {
+      "run": "run2_highd_sim_n03",
+      "label": "Run 2: highD+Sim (fixed displacement, noise=0.3)",
+      "noise_prob": 0.3,
+      "val_ade_2s": 0.5414,
+      "val_ade_4s": 1.3525,
+      "val_nll": 1.312,
+      "cov_1sigma_lat": 0.8529,
+      "synth_ade_2s": 0.551,
+      "noisy_ade_2s": 0.5552,
+      "eligible": false
+    },
+    {
+      "run": "run3_highd_sim_n00",
+      "label": "Run 3: highD+Sim (fixed displacement, noise=0.0)",
+      "noise_prob": 0.0,
+      "val_ade_2s": 0.5378,
+      "val_ade_4s": 1.3387,
+      "val_nll": 1.2456,
+      "cov_1sigma_lat": 0.8542,
+      "synth_ade_2s": 0.4553,
+      "noisy_ade_2s": 0.6079,
+      "eligible": false
+    },
+    {
+      "run": "run4_highd_sim_womd_n00",
+      "label": "Run 4: highD+Sim+WOMD (fixed displacement, noise=0.0)",
+      "noise_prob": 0.0,
+      "val_ade_2s": 0.6085,
+      "val_ade_4s": 1.6081,
+      "val_nll": 1.8751,
+      "cov_1sigma_lat": 0.8765,
+      "synth_ade_2s": 0.4226,
+      "noisy_ade_2s": 0.7398,
+      "eligible": false
+    }
+  ],
+  "frozen_waymo_12_clips_open_loop_ade_2s": {
+    "cv": 0.6525,
+    "nn_clean": 0.5411,
+    "run3_highd_sim_n00": 0.6338,
+    "run4_highd_sim_womd_n00": 0.4761
+  },
+  "frozen_waymo_12_clips_closed_loop_lidar": {
+    "cv": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "1/5", "cutin_brake": "5/7"},
+    "nn_clean": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "2/5", "cutin_brake": "6/7"},
+    "nn_clean_ua": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "3/5", "cutin_brake": "6/7"},
+    "run3_k00": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "2/5", "cutin_brake": "5/7"},
+    "run3_k05": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "2/5", "cutin_brake": "6/7"},
+    "run3_k10": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "3/5", "cutin_brake": "6/7"},
+    "run4_k00": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "1/5", "cutin_brake": "5/7"},
+    "run4_k05": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "2/5", "cutin_brake": "5/7"},
+    "run4_k10": {"front_col": 0, "rear_col": 1, "safe_both": 11, "ctrl_false_brake": "2/5", "cutin_brake": "5/7"}
+  },
+  "exp10_stress_20_seeds": {
+    "baselines": {
+      "cv": {"po_phantom_rate": 0.8, "po_brake_steps": 9.95, "po_rear_col": 0.1, "oc_front_col": 0.0, "oc_safe_both": 0.7, "lb_front_col": 0.15, "lb_safe_both": 0.4, "canon_cutin_col": false, "canon_po_rear_col": false, "canon_waymo_safe": true},
+      "nn_clean": {"po_phantom_rate": 0.9, "po_brake_steps": 11.05, "po_rear_col": 0.1, "oc_front_col": 0.0, "oc_safe_both": 0.7, "lb_front_col": 0.0, "lb_safe_both": 0.35, "canon_cutin_col": false, "canon_po_rear_col": true, "canon_waymo_safe": false},
+      "nn_clean_ua": {"po_phantom_rate": 0.95, "po_brake_steps": 27.8, "po_rear_col": 0.2, "oc_front_col": 0.0, "oc_safe_both": 0.85, "lb_front_col": 0.0, "lb_safe_both": 0.35, "canon_cutin_col": false, "canon_po_rear_col": false, "canon_waymo_safe": true}
+    },
+    "run0_ablation_highd_only": {
+      "nn_lidar": {"po_phantom_rate": 0.8, "po_brake_steps": 8.4, "po_rear_col": 0.15, "oc_front_col": 0.0, "oc_safe_both": 0.6, "lb_front_col": 0.25, "lb_safe_both": 0.35, "canon_cutin_col": true, "canon_po_rear_col": true, "canon_waymo_safe": false},
+      "nn_lidar_ua05": {"po_phantom_rate": 0.8, "po_brake_steps": 9.8, "po_rear_col": 0.35, "oc_front_col": 0.0, "oc_safe_both": 0.65, "lb_front_col": 0.2, "lb_safe_both": 0.35, "canon_cutin_col": true, "canon_po_rear_col": true, "canon_waymo_safe": false},
+      "nn_lidar_ua10": {"po_phantom_rate": 0.8, "po_brake_steps": 13.55, "po_rear_col": 0.45, "oc_front_col": 0.0, "oc_safe_both": 0.65, "lb_front_col": 0.15, "lb_safe_both": 0.3, "canon_cutin_col": true, "canon_po_rear_col": true, "canon_waymo_safe": false}
+    },
+    "run4_highd_sim_womd_n00": {
+      "nn_lidar": {"po_phantom_rate": 0.55, "po_brake_steps": 6.15, "po_rear_col": 0.2, "oc_front_col": 0.0, "oc_safe_both": 0.75, "lb_front_col": 0.0, "lb_safe_both": 0.4, "canon_cutin_col": false, "canon_po_rear_col": false, "canon_waymo_safe": true},
+      "nn_lidar_ua05": {"po_phantom_rate": 0.65, "po_brake_steps": 10.7, "po_rear_col": 0.15, "oc_front_col": 0.0, "oc_safe_both": 0.95, "lb_front_col": 0.0, "lb_safe_both": 0.45, "canon_cutin_col": false, "canon_po_rear_col": true, "canon_waymo_safe": true},
+      "nn_lidar_ua10": {"po_phantom_rate": 0.8, "po_brake_steps": 18.0, "po_rear_col": 0.05, "oc_front_col": 0.0, "oc_safe_both": 0.95, "lb_front_col": 0.0, "lb_safe_both": 0.4, "canon_cutin_col": false, "canon_po_rear_col": true, "canon_waymo_safe": true}
+    }
+  }
+}
