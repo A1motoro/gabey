@@ -81,3 +81,25 @@ def test_http_model_and_forecast_endpoints():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_showcase_data_shape():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "src/pbs/demo/showcase_data.json"
+    data = json.loads(path.read_text())
+    assert len(data["exp06"]["rows"]) == sum(data["exp06"]["counts"].values())
+    assert {row["system"] for row in data["exp02"]["tradeoff"]} >= {"reactive", "cv"}
+    for system in data["exp03"]["systems"]:
+        for threshold in data["exp03"]["thresholds"]:
+            outcomes = {cell[2] for cell in data["exp03"]["cells"][f"{system}|{threshold}"]}
+            assert outcomes <= {"benign", "avoided", "collision", "late"}
+    assert len(data["cv_horizon"]["models"]["cv"]["mean"]) == len(data["cv_horizon"]["lookahead"])
+    assert set(data["exp05"]["lead"]) == set(data["exp05"]["systems"])
+
+
+def test_showcase_assets_are_served():
+    from pbs.demo.server import ASSETS
+
+    assert "/portal-showcase.js" in ASSETS

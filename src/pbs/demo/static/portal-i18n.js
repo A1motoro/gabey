@@ -418,6 +418,182 @@ Case preset|预设案例
 Jump to {system} contact|跳至 {system} 首次接触
 {group} · Initial gap {gap} m · Relative speed {speed} m/s|{group} · 初始车距 {gap} m · 相对速度 {speed} m/s
 {system} · TTC {threshold} s · False braking {falseBrake}% · Collision {collision}%|{system} · TTC {threshold} s · 误刹 {falseBrake}% · 碰撞 {collision}%
+Could not load the recorded results. {message}|无法加载记录的结果。{message}
+Only CV avoids contact|仅 CV 避免碰撞
+Both safe · CV brakes gentler|两者都安全 · CV 制动更平缓
+Both safe · Reactive brakes gentler|两者都安全 · Reactive 制动更平缓
+Loading recorded results…|正在加载记录的结果…
+cut-in at {cut} s · lane change {lc} s|{cut} s 切入 · 变道 {lc} s
+{gap} m · {rel} m/s · {outcome}|{gap} m · {rel} m/s · {outcome}
+x: initial gap (m) · y: relative speed ego − cut-in (m/s) · click a cell to replay it|横轴：初始车距 (m) · 纵轴：自车 − 切入车相对速度 (m/s) · 点击格子即可回放
+Replaying {gap} m gap · {rel} m/s · cut-in at {cut} s · lane change {lc} s — {outcome}|回放：车距 {gap} m · {rel} m/s · {cut} s 切入 · 变道 {lc} s — {outcome}
+Simulating…|仿真中…
+Selected case|所选场景
+All {count} synthetic cut-ins, Reactive vs CV|全部 {count} 个合成切入场景：Reactive 对比 CV
+Same road, same starting state; each cell compares how the two systems ended.|同一道路、同一初始状态；每个格子比较两个系统的最终结果。
+Outcome share|结果占比
+Collision rate against false-braking rate for each system and TTC threshold|各系统在不同 TTC 阈值下的碰撞率与误刹率
+False-braking rate on benign scenarios|无需制动场景中的误刹率
+Collision rate on hazardous scenarios|危险场景中的碰撞率
+← better|← 更好
+TTC threshold|TTC 阈值
+{rate} collide|{rate} 碰撞
+collision|碰撞
+false braking|误刹
+Earlier braking trades collisions for false brakes · {n} scenarios|提前制动用误刹换碰撞 · {n} 个场景
+Each line is one system; dots run from TTC threshold {lo} s to {hi} s. {dangerous} hazardous, {benign} benign scenarios.|每条线是一个系统；点从 TTC 阈值 {lo} s 到 {hi} s。危险场景 {dangerous} 个，无需制动场景 {benign} 个。
+Where each system still collides|各系统仍会碰撞的区域
+Initial gap (x, m) against relative speed (y, m/s) on the cut-in grid. Pick a TTC threshold:|切入网格上的初始车距（横轴，m）与相对速度（纵轴，m/s）。选择 TTC 阈值：
+Brakes earlier|更早制动
+Median lead when earlier|更早时的中位提前量
+CV brakes earlier in {n} of the {total} cut-ins where both systems brake|在两个系统都制动的 {total} 个切入中，CV 有 {n} 个更早制动
+Lead time = Reactive first brake − predictive first brake, TTC threshold {threshold} s. The rest brake at the same moment.|提前量 = Reactive 首次制动时刻 − 预测系统首次制动时刻，TTC 阈值 {threshold} s。其余场景同时制动。
+…but constant velocity drifts on real cut-ins|……但匀速模型在真实切入中会漂移
+Position error against look-ahead on {clips} recorded Waymo cut-ins ({windows} forecasts). The trained model is shown for comparison.|{clips} 段 Waymo 真实切入（{windows} 次预测）上的位置误差随预测时长变化，训练模型作为对照。
+Look-ahead (s)|预测时长 (s)
+Position error (m)|位置误差 (m)
+half a lane · 1.75 m|半个车道 · 1.75 m
+At 3 s the CV forecast is off by {mean} m on average and {p90} m in the worst tenth — that is why we train a model on real traffic.|3 s 时 CV 预测平均偏差 {mean} m，最差的 10% 达 {p90} m——这就是我们用真实交通数据训练模型的原因。
+Waymo Open Motion Dataset|Waymo 开放运动数据集
+WOMD v1.2 training split · {gb} GB processed from {shards} shards|WOMD v1.2 训练集 · 处理 {shards} 个分片，共 {gb} GB
+Cut windows|切分窗口
+10 history + 40 future frames at 10 Hz · stride 5 · ≤ 256 per scene|10 Hz 下 10 帧历史 + 40 帧未来 · 步长 5 · 每个场景 ≤ 256 个
+Keep the relevant vehicles|保留相关车辆
+non-ego vehicles within 80 m, ≤ 12 m from the ego road, heading within 45°, moved ≥ 1 m|80 m 内的非自车车辆，距自车道路 ≤ 12 m，航向差 45° 以内，位移 ≥ 1 m
+Split by scene|按场景划分
+80/20 by scene hash · frozen validation: {windows} windows from {scenes} scenes|按场景哈希 80/20 划分 · 固定验证集：{scenes} 个场景的 {windows} 个窗口
+Train|训练
+{warm} epochs Smooth-L1, then {nll} epochs Gaussian NLL · batch {batch} · seeds {seeds}|先 {warm} 轮 Smooth-L1，再 {nll} 轮高斯 NLL · batch {batch} · 随机种子 {seeds}
+input · 1 s of history|输入 · 1 s 历史
+target · 4 s future (x, y) every 0.1 s|目标 · 未来 4 s 每 0.1 s 的 (x, y)
+{scenes} scenes|{scenes} 个场景
+From raw logs to a training set|从原始日志到训练集
+What one sample looks like|一个样本长什么样
+Four nested training sets · {pool} windows in the pool|四个嵌套训练集 · 样本池共 {pool} 个窗口
+Each size is trained with three seeds; bar length is log-scaled. Largest subset covers {share}% of training scenes.|每个规模用三个随机种子训练；条长为对数刻度。最大子集覆盖 {share}% 的训练场景。
+4 s ADE: {value} m at 1M windows, {gain}% below CV|4 s ADE：1M 窗口时 {value} m，比 CV 低 {gain}%
+Mean of {seeds} seeds on {windows} frozen validation windows; seed SD ≤ {sd} m.|{seeds} 个种子在 {windows} 个固定验证窗口上的均值；种子标准差 ≤ {sd} m。
+Final-point error after 4 s|4 s 终点误差
+Uncertainty quality (NLL, lower is better)|不确定度质量（NLL，越低越好）
+Forecast with σ ellipses and the inflated collision footprints|带 σ 椭圆和膨胀碰撞框的预测
+Uncertainty scale|不确定度系数
+UA scale k|UA 系数 k
+How NN-UA uses σ|NN-UA 如何使用 σ
+The network predicts a mean path and σ_lon, σ_lat for every 0.1 s.|网络每 0.1 s 预测一个均值位置以及 σ_lon、σ_lat。
+NN-UA grows the other car's footprint by 2·min(k·σ, 1.5 m) in each direction.|NN-UA 在每个方向上把他车占位框扩大 2·min(k·σ, 1.5 m)。
+The swept TTC uses the bigger footprint, so braking starts earlier when the model is unsure.|扫掠 TTC 使用更大的占位框，因此模型越不确定，制动越早。
+…but σ is too wide|……但 σ 偏大
+At 3 s: σ_lon {lon} m, σ_lat {lat} m → footprint {L} × {W} m instead of 4.8 × 2.0 m (k = {k}).|3 s 时：σ_lon {lon} m，σ_lat {lat} m → 占位框 {L} × {W} m，而非 4.8 × 2.0 m（k = {k}）。
+Share of lateral errors inside ±1σ|横向误差落在 ±1σ 内的比例
+A calibrated Gaussian puts 68.3% inside ±1σ; ours puts about 89% there.|校准良好的高斯分布应有 68.3% 落在 ±1σ 内；我们的约为 89%。
+Training windows|训练窗口数
+Coverage|覆盖率
+calibrated 68.3%|校准值 68.3%
+Too-wide σ means too-big footprints: at 1M windows NN-UA false-brakes on {ua} of benign runs, against {plain} without σ.|σ 过宽意味着占位框过大：1M 窗口时 NN-UA 在 {ua} 的无需制动场景中误刹，不用 σ 时为 {plain}。
+Model row|模型行
+Braking policy|制动策略
+L3 · staged|L3 · 分级
+L2 · hysteresis|L2 · 迟滞
+Simulation time|仿真时间
+Show forecasts|显示预测
+Pause at first brakes and contact|首次制动和接触时暂停
+Simulating three closed loops…|正在仿真三个闭环…
+{system} first brakes|{system} 首次制动
+{system} makes contact|{system} 发生接触
+{system} closed-loop road view|{system} 闭环道路视图
+Speed|速度
+1st brake|首次制动
+Replay|重播
+next|下一个
+Next: {time} s · {text}|下一个：{time} s · {text}
+No braking or contact in this run.|本次运行没有制动或接触。
+Contact|接触
+No contact|无接触
+Synthetic|合成
+Ego speed over time|自车速度随时间变化
+Boundary suite · collision rate ({n} hard cut-ins)|边界测试集 · 碰撞率（{n} 个困难切入）
+Collision rate|碰撞率
+CV {a}/{b}|CV {a}/{b}
+Primary suite · false braking ({n} benign runs)|主测试集 · 误刹率（{n} 次无需制动运行）
+False-braking rate|误刹率
+Forecast error fell {gain}% below CV, yet hard cut-ins still end in contact {rate} of the time — the same as CV — and the σ footprint adds {ua} false brakes. Accuracy is necessary, not sufficient.|预测误差比 CV 低 {gain}%，但困难切入仍有 {rate} 以接触告终——与 CV 相同——σ 占位框还带来 {ua} 的误刹。精度是必要条件，而非充分条件。
+Through occlusion: 2D LiDAR replaces perfect tracks|穿透遮挡：用 2D LiDAR 代替完美轨迹
+Behind the ego: does hard braking cause rear-end crashes?|自车后方：急刹会引发追尾吗？
+Prediction buys braking time.|预测能争取制动时间。
+CV brakes earlier in {n} cut-ins (median {lead} s when earlier) and avoids contact where Reactive cannot.|CV 在 {n} 个切入中更早制动（更早时中位提前 {lead} s），并在 Reactive 无法避免时避免接触。
+CV and the trained model react while the car is still changing lanes.|CV 和训练模型在对方仍在变道时就会反应。
+Real data makes a better forecaster.|真实数据带来更好的预测器。
+1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV; on our 7 recorded cut-ins the mean 3 s error is {nn} m against {cv} m for CV.|1M 个 Waymo 窗口把 4 s ADE 降到 {ade} m，比 CV 低 {gain}%；在 7 段真实切入上，3 s 平均误差为 {nn} m，CV 为 {cv} m。
+A better forecast is not yet a safer car.|更好的预测还不等于更安全的车。
+Collision rates on hard cut-ins did not fall with data, and the uncertainty footprint over-brakes because σ is too wide. Calibrate σ and tune the braking operating point next.|困难切入的碰撞率没有随数据量下降，且 σ 过宽导致不确定度占位框过度制动。下一步：校准 σ 并调整制动工作点。
+Limits|局限
+Controlled synthetic grids and a handful of replayed Waymo clips, not naturalistic crash rates. Seed spread is not traffic uncertainty. Overlapping windows: N is not the number of independent scenes.{extra}|受控的合成网格加少量回放的 Waymo 片段，并非自然驾驶下的事故率。种子间差异不代表交通不确定性。窗口相互重叠：N 不等于独立场景数。{extra}
+Earlier thresholds also raise CV false braking to {fb}.|更早的阈值也会把 CV 误刹率推高到 {fb}。
+Problem|问题
+Automatic emergency braking when a car cuts in|有车切入时的自动紧急制动
+Baseline|基线
+252 cut-ins: where does prediction change the outcome?|252 个切入：预测在哪里改变了结果？
+Reactive braking against a constant-velocity (CV) forecast on the full synthetic grid.|在完整合成网格上比较反应式制动与匀速（CV）预测。
+Earlier braking: fewer collisions, more false alarms|更早制动：碰撞更少，误报更多
+Full threshold sweep and the collision boundary of every baseline system.|完整阈值扫描与各基线系统的碰撞边界。
+CV buys time on synthetic roads, not on real ones|CV 在合成道路上能争取时间，在真实道路上不行
+How much earlier CV brakes, and how fast its forecast drifts on recorded Waymo cut-ins.|CV 提前多少制动，以及它的预测在 Waymo 真实切入中漂移得多快。
+Neural network|神经网络
+One million windows of real traffic|一百万个真实交通窗口
+How the Waymo Open Motion Dataset becomes a training set.|Waymo 开放运动数据集如何变成训练集。
+A physics-anchored residual network that predicts a path and its uncertainty.|以物理模型为锚点的残差网络，预测轨迹及其不确定度。
+More data, better forecasts|数据越多，预测越好
+Validation error of four nested training sets, three seeds each.|四个嵌套训练集的验证误差，每个三个随机种子。
+From σ to a bigger braking footprint|从 σ 到更大的制动占位框
+How the uncertainty-aware assessor (NN-UA) turns predicted σ into earlier braking.|不确定度感知评估器（NN-UA）如何把预测的 σ 变成更早的制动。
+Closed loop|闭环
+Three cars, one cut-in, live|三辆车，一次切入，实时仿真
+Reactive, CV and the trained network each drive the same scene in closed loop.|Reactive、CV 和训练好的网络在同一场景中各自闭环驾驶。
+Does the better forecaster brake better?|预测更准，制动就更好吗？
+Closed-loop results on the boundary and primary test suites for every training size.|各训练规模在边界测试集和主测试集上的闭环结果。
+Extensions|扩展实验
+Beyond perfect tracks and a single car|超越完美轨迹与单车场景
+LiDAR perception through occlusion, and the vehicle behind the ego.|穿透遮挡的 LiDAR 感知，以及自车后方的车辆。
+Wrap-up|总结
+What we learned|我们学到了什么
+Results, limits and next steps.|结果、局限与下一步。
+On our {n} recorded cut-ins: mean 3 s error {nn} m vs {cv} m for CV|在 {n} 段真实切入上：3 s 平均误差 {nn} m，CV 为 {cv} m
+Average error over the 3 s forecast, every 0.1 s through each clip. Lowest error per clip: CV {cv}, synthetic NN {nn}, Waymo NN {nw}. Not used in training.|每段片段内每 0.1 s 做一次 3 s 预测的平均误差。各片段误差最低者：CV {cv} 次、合成 NN {nn} 次、Waymo NN {nw} 次。这些片段未用于训练。
+Recorded Waymo cut-in|Waymo 真实切入
+Mean 3 s ADE (m)|3 s 平均 ADE (m)
+Clip {n}|片段 {n}
+CV · worst 10%|CV · 最差 10%
+NN · Waymo + σ footprint|NN · Waymo + σ 占位框
+Faster cutter · benign|切入车更快 · 无需制动
+5 m gap · slow merge|5 m 车距 · 慢速并入
+5 m gap · faster merge|5 m 车距 · 快速并入
+Waymo · Close cut-in|Waymo · 近距离切入
+Waymo · Adjacent merge|Waymo · 相邻车道并入
+Waymo · Intersection turn|Waymo · 路口转弯
+Predictive · CV|预测 · CV
+Synthetic cut-in|合成切入
+lower-left is better|越靠左下越好
+training windows|训练窗口
+training scenes|训练场景
+of WOMD processed|WOMD 已处理数据
+frozen validation windows|固定验证窗口
+Each size is trained with three seeds; bar length is log-scaled. Smaller sets are nested inside the larger ones.|每个规模用三个随机种子训练；条长为对数刻度。小数据集嵌套在大数据集中。
+Share of lateral errors inside ±1σ. A calibrated Gaussian puts 68.3% there; ours puts about 89%.|横向误差落在 ±1σ 内的比例。校准良好的高斯分布应为 68.3%，我们的约为 89%。
+cut-ins where CV brakes earlier|CV 更早制动的切入数
+4 s forecast error vs CV (1M windows)|4 s 预测误差相对 CV（1M 窗口）
+hard cut-ins still collide (CV: 20%)|困难切入仍发生碰撞（CV：20%）
+of errors inside ±1σ (target 68%)|误差落在 ±1σ 内（目标 68%）
+NN-UA false braking on benign runs|NN-UA 在无需制动场景中的误刹率
+Next steps|下一步
+Calibrate σ on held-out data so ±1σ covers about 68% of errors.|在留出数据上校准 σ，使 ±1σ 覆盖约 68% 的误差。
+Sweep the σ scale k and TTC threshold together to pick a braking operating point.|联合扫描 σ 系数 k 与 TTC 阈值，选定制动工作点。
+Evaluate on more recorded cut-ins, with LiDAR tracks instead of perfect ones.|在更多真实切入上评估，并用 LiDAR 跟踪代替完美轨迹。
+NN-UA · Waymo|NN-UA · Waymo
+cruise|巡航
+hard brake|急刹
+soft brake|轻刹
+brake|制动
+NN-Waymo-UA|NN-Waymo-UA
 `.trim().split("\n").map((entry) => entry.split("|")));
 
 export function t(message, values = {}) {

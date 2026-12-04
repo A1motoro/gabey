@@ -11,6 +11,7 @@ from typing import Protocol
 
 import numpy as np
 
+from pbs.demo.model import waymo_weights
 from pbs.prediction.neural import NeuralPredictor
 from pbs.risk.assessors import PredictiveAssessor, RiskAssessor, uncertainty_padding
 from pbs.risk.ttc import forecast_headings
@@ -25,9 +26,26 @@ _NEURAL_SYSTEMS = {
 }
 
 
+def _waymo_systems():
+    """The recorded 1M-window Waymo checkpoint; offered only when its weights exist."""
+    path = waymo_weights()
+    if path is None:
+        return {}
+
+    def predictor():
+        return NeuralPredictor(weights_path=path, use_lane=True, name="nn_waymo")
+
+    return {
+        "nn_waymo": lambda: PredictiveAssessor(predictor(), name="nn_waymo"),
+        "nn_waymo_ua": lambda: PredictiveAssessor(
+            predictor(), uncertainty_scale=1.0, name="nn_waymo_ua"
+        ),
+    }
+
+
 def demo_system_factories():
     factories = SYSTEMS.copy()
-    for name, factory in _NEURAL_SYSTEMS.items():
+    for name, factory in {**_NEURAL_SYSTEMS, **_waymo_systems()}.items():
         factories.setdefault(name, factory)
     return factories
 
@@ -137,6 +155,8 @@ def system_label(name):
         "nn_traj": "NN-Traj",
         "nn": "NN-Lane",
         "nn_ua": "NN-UA",
+        "nn_waymo": "NN-Waymo",
+        "nn_waymo_ua": "NN-Waymo-UA",
     }.get(name, name.upper())
 
 

@@ -1,7 +1,7 @@
 /* Showcase slides for the trained trajectory model: what it is, how it scaled with data,
    and a live open-loop forecast player. Python owns every number; this file only draws. */
 import { t } from "./portal-i18n.js";
-import { ENTITY_COLORS, chart, element, fmt } from "./portal-charts.js";
+import { ENTITY_COLORS, chart, element, fmt, label } from "./portal-charts.js";
 import { car, context, forecast, road, scaleBar, sigma, view } from "./portal-road.js";
 
 const MODEL_LABELS = {
@@ -83,25 +83,19 @@ export function modelSlide() {
       fact(`${fmt(w.selected.validation_ade_4s, 2)} m`, t("4 s ADE on {count} held-out windows", { count: w.validation_windows.toLocaleString() })),
       fact(`${fmt(top.mlp_latency_ms.mean, 2)} ms`, t("per forward pass in pure NumPy · trained on {gpu}", { gpu: ck.gpu_name || "GPU" })),
     );
-    const cv = card.baselines.cv_ade_4s, synth = card.baselines.synthetic_nn_ade_4s;
+    const fx = card.fixtures;
     chartSlot.replaceChildren(chart({
-      title: t("Forecast error falls as real data grows · {gain}% below CV at 1M", {
-        gain: Math.round((1 - top.val_ade_4s.mean / cv) * 100),
+      title: t("On our {n} recorded cut-ins: mean 3 s error {nn} m vs {cv} m for CV", {
+        n: fx.clips.length, nn: fmt(fx.mean_ade.nn_waymo, 2), cv: fmt(fx.mean_ade.cv, 2),
       }),
-      note: t("4 s ADE on the frozen validation set ({windows} windows, {scenes} scenes). Mean of {seeds} training seeds; seed SD ≤ {sd} m.", {
-        windows: w.validation_windows.toLocaleString(), scenes: w.validation_scenes, seeds: top.seeds,
-        sd: fmt(Math.max(...w.scaling.map((s) => s.val_ade_4s.std)), 2),
+      note: t("Average error over the 3 s forecast, every 0.1 s through each clip. Lowest error per clip: CV {cv}, synthetic NN {nn}, Waymo NN {nw}. Not used in training.", {
+        cv: fx.wins.cv, nn: fx.wins.nn, nw: fx.wins.nn_waymo,
       }),
-      view: "line", xLabel: "Training windows (log scale)", yLabel: "ADE over 4 s (m)",
-      xTicks: [3, 4, 5, 6], xFormat: (v) => nLabel(10 ** v), yDomain: [0, 2.75],
-      rows: w.scaling.map((s) => ({
-        x: Math.log10(s.n_train), y: s.val_ade_4s.mean, group: "nn_waymo",
-        detail: t("{n} windows · ADE {ade} m ± {sd}", { n: nLabel(s.n_train), ade: fmt(s.val_ade_4s.mean, 3), sd: fmt(s.val_ade_4s.std, 3) }),
-      })),
-      refs: [
-        { y: cv, label: t("Constant velocity {value} m", { value: fmt(cv, 2) }), color: ENTITY_COLORS.cv },
-        { y: synth, label: t("NN trained on synthetic data {value} m", { value: fmt(synth, 2) }), color: ENTITY_COLORS.nn },
-      ],
+      view: "bar", xLabel: "Recorded Waymo cut-in", yLabel: "Mean 3 s ADE (m)",
+      rows: fx.clips.flatMap((clip, i) => ["cv", "nn", "nn_waymo"].map((m) => ({
+        x: t("Clip {n}", { n: i + 1 }), y: clip.ade[m], group: m,
+        detail: `${t(clip.label)} · ${label(m)} · ${fmt(clip.ade[m], 2)} m`,
+      }))),
     }));
   }).catch((error) => facts.replaceChildren(fact("—", error.message)));
   return root;

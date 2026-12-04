@@ -33,7 +33,9 @@ export function road(c, v, opts) {
       polyline(c, v, poly);
       c.strokeStyle = outer ? 'rgba(222,228,214,.85)' : 'rgba(222,228,214,.7)';
       c.lineWidth = markW;
-      if (!outer) { c.setLineDash([3 * v.s, 6 * v.s]); c.lineDashOffset = (poly[0][0] - v.cx) * -v.s; }
+      // Anchor the 3 m dash / 6 m gap pattern to world x so dashes stream backwards past a
+      // moving camera instead of travelling with it.
+      if (!outer) { c.setLineDash([3 * v.s, 6 * v.s]); c.lineDashOffset = (((poly[0][0] % 9) + 9) % 9) * v.s; }
       c.stroke(); c.setLineDash([]); c.lineDashOffset = 0;
     });
   }

@@ -15,6 +15,7 @@ from pbs.demo.portal_catalog import EXPERIMENTS
 from pbs.demo.service import get_config, simulate
 
 STATIC = Path(__file__).with_name("static")
+SHOWCASE_DATA = Path(__file__).with_name("showcase_data.json")
 ASSETS = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
@@ -36,6 +37,7 @@ ASSETS = {
     "/portal-playback.js": ("portal-playback.js", "text/javascript"),
     "/portal-road.js": ("portal-road.js", "text/javascript"),
     "/portal-model.js": ("portal-model.js", "text/javascript"),
+    "/portal-showcase.js": ("portal-showcase.js", "text/javascript"),
 }
 
 
@@ -56,6 +58,11 @@ class DemoHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/config":
             self.json_response(200, get_config())
+        elif path == "/api/showcase-data":
+            if SHOWCASE_DATA.is_file():
+                self.send_data(200, SHOWCASE_DATA.read_bytes(), "application/json")
+            else:
+                self.json_response(404, {"error": "Run examples/build_showcase_data.py first."})
         elif path == "/api/model":
             self.json_response(
                 200, {**model_card(), "scenes": forecast_scenes(), "fixtures": fixture_summary()}

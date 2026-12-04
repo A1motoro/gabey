@@ -37,7 +37,7 @@ export function csv(text) {
 // Entity colours are fixed so a system keeps its colour on every slide (validated for CVD).
 export const ENTITY_COLORS = {
   reactive: "#d0561b", cv: "#1f6fd1", nn_waymo: "#00876e", nn: "#a87600", nn_lane: "#a87600",
-  nn_traj: "#7a5a12", nn_ua: "#a87600", ca: "#7a4fd0", ctrv: "#c2378a", oracle: "#4a5562", lr: "#6b7d1a",
+  nn_traj: "#7a5a12", nn_ua: "#a87600", nn_waymo_ua: "#005446", cv_p90: "#8fb6ea", ca: "#7a4fd0", ctrv: "#c2378a", oracle: "#4a5562", lr: "#6b7d1a",
   never_brake: "#8c959f",
   "Collision": "#c9302c", "Front collision": "#c9302c", "Hazardous": "#c9302c", both_collision: "#c9302c",
   "Collision avoided": "#1a7f37", "Collision-free": "#1a7f37", tie_safe: "#1a7f37",
@@ -48,12 +48,12 @@ export const ENTITY_COLORS = {
   "Ground truth": "#4a5562", "LiDAR observations": "#00876e",
 };
 const FALLBACK = ["#1f6fd1", "#d0561b", "#00876e", "#a87600", "#7a4fd0", "#c2378a", "#4a5562"];
-const DASHES = { reactive: "7 5", cv: "2 5", oracle: "10 4 2 4", nn: "12 4 2 4", nn_lane: "12 4 2 4", nn_traj: "4 3" };
+const DASHES = { reactive: "7 5", cv: "2 5", oracle: "10 4 2 4", nn: "12 4 2 4", nn_lane: "12 4 2 4", nn_traj: "4 3", nn_waymo_ua: "7 4", cv_p90: "2 5" };
 
 export const LABELS = {
   reactive: "Reactive", cv: "CV", ca: "CA", ctrv: "CTRV", oracle: "Oracle",
   never_brake: "No braking", lr: "LR", nn_traj: "NN-Traj", nn_lane: "NN-Lane",
-  nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M",
+  nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M", nn_waymo_ua: "NN-UA · Waymo", cv_p90: "CV · worst 10%",
   cut_in: "Cut-in", lead_brake: "Lead vehicle braking", crossing: "Crossing", control: "Control",
   dangerous: "Hazardous", benign: "No braking needed", late_contact: "Late contact",
   both: "Both brake", neither: "Neither brakes", predictive_only: "Only prediction brakes",

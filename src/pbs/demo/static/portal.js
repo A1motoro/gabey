@@ -3,6 +3,10 @@ import { element } from "./portal-charts.js";
 import { readLiveGrid, renderResults } from "./portal-results.js";
 import { createLiveGrid } from "./portal-live-grid.js";
 import { forecastSlide, heroCanvas, modelSlide } from "./portal-model.js";
+import {
+  conclusionSlide, extensionsSlide, landscapeSlide, leadSlide, loopSlide, pipelineSlide, scalingSlide, sigmaSlide,
+  testsetSlide, tradeoffSlide,
+} from "./portal-showcase.js";
 
 const content = document.querySelector("#content");
 const header = document.querySelector("#header");
@@ -15,25 +19,31 @@ const statuses = {
   available: ["Ready to run", "available"], planned: ["Planned", "planned"],
 };
 const slides = [
-  { key: "question", title: "Can prediction buy braking time?", subtitle: "Automatic emergency braking" },
-  { key: "cut-in", id: "exp06", title: "Watch the cut-in change the outcome",
-    subtitle: "One experiment. Nine fixed cases. Two systems on the same road." },
-  { key: "trade-off", id: "exp02", title: "How often does earlier braking help?",
-    subtitle: "Compare collision and false braking rates at different TTC thresholds." },
-  { key: "boundaries", id: "exp03", title: "Where does collision avoidance break down?",
-    subtitle: "Change the system and threshold to see how initial gap and relative speed affect the outcome." },
-  { key: "lead-time", id: "exp05", title: "How much earlier do predictors brake?",
-    subtitle: "Lead time is measured only in scenarios where both systems brake." },
-  { key: "model", custom: modelSlide, title: "What did the network learn from real traffic?",
-    subtitle: "A physics-anchored residual network trained on one million Waymo windows." },
-  { key: "forecast", custom: forecastSlide, title: "Watch the trained model forecast a cut-in",
+  { key: "question", chapter: "Problem", title: "Can prediction buy braking time?", subtitle: "Automatic emergency braking when a car cuts in" },
+  { key: "landscape", chapter: "Baseline", custom: landscapeSlide, title: "252 cut-ins: where does prediction change the outcome?",
+    subtitle: "Reactive braking against a constant-velocity (CV) forecast on the full synthetic grid." },
+  { key: "trade-off", chapter: "Baseline", custom: tradeoffSlide, title: "Earlier braking: fewer collisions, more false alarms",
+    subtitle: "Full threshold sweep and the collision boundary of every baseline system." },
+  { key: "lead-time", chapter: "Baseline", custom: leadSlide, title: "CV buys time on synthetic roads, not on real ones",
+    subtitle: "How much earlier CV brakes, and how fast its forecast drifts on recorded Waymo cut-ins." },
+  { key: "data", chapter: "Neural network", custom: pipelineSlide, title: "One million windows of real traffic",
+    subtitle: "How the Waymo Open Motion Dataset becomes a training set." },
+  { key: "model", chapter: "Neural network", custom: modelSlide, title: "What did the network learn from real traffic?",
+    subtitle: "A physics-anchored residual network that predicts a path and its uncertainty." },
+  { key: "scaling", chapter: "Neural network", custom: scalingSlide, title: "More data, better forecasts",
+    subtitle: "Validation error of four nested training sets, three seeds each." },
+  { key: "forecast", chapter: "Neural network", custom: forecastSlide, title: "Watch the trained model forecast a cut-in",
     subtitle: "Every 0.1 s each model sees one second of history and predicts the next three." },
-  { key: "waymo", id: "exp07", title: "What does braking look like on recorded roads?",
-    subtitle: "Compare a hazardous cut-in and a case of false braking on Waymo clips." },
-  { key: "lidar", id: "exp08", title: "What can LiDAR see through occlusion?",
-    subtitle: "Follow the scan points, detection boxes, and tracks as the vehicles come into view." },
-  { key: "rear-end", id: "exp09", title: "What happens to the car behind?",
-    subtitle: "Compare front and rear collision outcomes with binary and staged braking." },
+  { key: "sigma", chapter: "Neural network", custom: sigmaSlide, title: "From σ to a bigger braking footprint",
+    subtitle: "How the uncertainty-aware assessor (NN-UA) turns predicted σ into earlier braking." },
+  { key: "closed-loop", chapter: "Closed loop", custom: loopSlide, title: "Three cars, one cut-in, live",
+    subtitle: "Reactive, CV and the trained network each drive the same scene in closed loop." },
+  { key: "test-sets", chapter: "Closed loop", custom: testsetSlide, title: "Does the better forecaster brake better?",
+    subtitle: "Closed-loop results on the boundary and primary test suites for every training size." },
+  { key: "extensions", chapter: "Extensions", custom: extensionsSlide, title: "Beyond perfect tracks and a single car",
+    subtitle: "LiDAR perception through occlusion, and the vehicle behind the ego." },
+  { key: "conclusion", chapter: "Wrap-up", custom: conclusionSlide, title: "What we learned",
+    subtitle: "Results, limits and next steps." },
 ];
 const highlights = [
   ["exp06", "Synthetic Cut-in", "Frame-by-frame comparison"],
@@ -427,7 +437,7 @@ function showSlide(experiments) {
   return element("div", { className: "slide-shell" }, [
     element("article", { className: "stage", "aria-label": "Presentation slide", "data-slide": slide.key }, [
       element("header", { className: "stage-header" }, [
-        element("p", { className: "stage-eyebrow", text: counter }),
+        element("p", { className: "stage-eyebrow" }, [counter, element("span", { text: slide.chapter || "" })]),
         element("h1", { text: slide.title }), element("p", { text: slide.subtitle }),
       ]),
       stage,
@@ -486,13 +496,6 @@ try {
     if (canonical !== location.pathname + location.search + location.hash) history.replaceState(null, "", canonical);
   }
   route(experiments);
-  if (showcase && slides[slideIndex()].id !== "exp02") {
-    api("/api/portal/exp02").then((status) => {
-      if (status.status === "idle") {
-        return api("/api/portal/exp02", { method: "POST", headers: { "X-PBS-Portal": "1" } });
-      }
-    }).catch(() => {});
-  }
   window.addEventListener("hashchange", () => {
     if (location.hash !== "#content") {
       route(experiments);
