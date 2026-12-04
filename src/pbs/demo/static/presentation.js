@@ -4,7 +4,7 @@
   const byId = id => document.getElementById(id);
   const eventModel = window.DemoEvents;
   let api, groups = [], loading = true, zeroAcknowledged = false;
-  const eventButtons = ['event-prev', 'event-next', 'event-cv', 'event-reactive', 'event-collision'];
+  const eventButtons = ['event-prev', 'event-next', 'event-right', 'event-left', 'event-collision'];
   const text = (element, value) => { if (element.textContent !== value) element.textContent = value; };
   const seconds = t => t.toFixed(2) + ' s';
   const selectedMode = () => byId('mode-events').checked ? 'events' : 'full';
@@ -23,14 +23,23 @@
     const targets = {
       'event-prev': eventModel.previous(groups, state.time),
       'event-next': eventModel.next(groups, state.time),
-      'event-cv': shortcut('first_brake', 'cv'),
-      'event-reactive': shortcut('first_brake', 'reactive'),
+      'event-right': shortcut('first_brake', 'right'),
+      'event-left': shortcut('first_brake', 'left'),
       'event-collision': shortcut('collision')
     };
+    const impacts = (targets['event-collision']?.events ?? [])
+      .filter(event => event.kind === 'collision')
+      .map(event => {
+        const side = state.data.systems[event.system];
+        const kinds = side.follower?.contact_kinds ?? ['front'];
+        const direction = kinds.length === 2 ? 'front and rear impact'
+          : kinds.includes('rear') ? 'rear impact' : 'front impact';
+        return side.label + ' · ' + direction;
+      });
     const labels = {
-      'event-cv': 'Predictive first brake',
-      'event-reactive': 'Reactive first brake',
-      'event-collision': 'First collision'
+      'event-right': (state.data?.systems.right.label || 'Right') + ' first brake',
+      'event-left': (state.data?.systems.left.label || 'Left') + ' first brake',
+      'event-collision': impacts.length ? [...new Set(impacts)].join(' / ') : 'First collision'
     };
     for (const id of eventButtons) {
       const button = byId(id), target = targets[id];
@@ -51,8 +60,8 @@
       api = controller;
       byId('event-prev').addEventListener('click', () => jump(eventModel.previous(groups, api.state().time)));
       byId('event-next').addEventListener('click', () => jump(eventModel.next(groups, api.state().time)));
-      byId('event-cv').addEventListener('click', () => jump(shortcut('first_brake', 'cv')));
-      byId('event-reactive').addEventListener('click', () => jump(shortcut('first_brake', 'reactive')));
+      byId('event-right').addEventListener('click', () => jump(shortcut('first_brake', 'right')));
+      byId('event-left').addEventListener('click', () => jump(shortcut('first_brake', 'left')));
       byId('event-collision').addEventListener('click', () => jump(shortcut('collision')));
       ['mode-events','mode-full'].forEach(id => byId(id).addEventListener('change', () => { updateModeHint(); api.render(); }));
       document.addEventListener('keydown', event => {
@@ -101,77 +110,6 @@
       text(byId('event-next-label'), next
         ? 'Next: ' + seconds(next.t) + ' · ' + next.events.map(e => e.label).join(' · ')
         : groups.length ? 'No further key events.' : 'Playback remains available.');
-    },
-    drawRoad({name, k, f, center, panelTime, data, helpers}) {
-      const {canvasContext, car, rounded, sample, fmt} = helpers;
-      const [c, w, h] = canvasContext(byId(name + '-road'));
-      const side = data.systems[name], lane = data.lane_width;
-      // Fit both panels at the same scale before contact. A frozen side queries
-      // this function at its own immutable contact time, so camera/zoom freeze too.
-      let windowMetres = 24;
-      for (const key of ['reactive', 'cv']) {
-        const s = data.systems[key], t = Math.min(panelTime, s.first_collision_t ?? 10);
-        const other = data.systems[key === 'cv' ? 'reactive' : 'cv'];
-        const ownX = sample(data.t, s.x, t);
-        const origin = other.first_collision_t != null && other.first_collision_t < t
-          ? ownX : (sample(data.t, data.systems.reactive.x, t) + sample(data.t, data.systems.cv.x, t)) / 2;
-        const points = [ownX, ...data.agents.map(a => sample(a.t, a.x, t))];
-        for (const x of points) windowMetres = Math.max(windowMetres, (x - origin + 4) / .7, (origin - x + 4) / .3);
-      }
-      const scale = Math.min(w / windowMetres, (h - 60) / (2 * lane));
-      const cy = h / 2 + lane * scale / 2;
-      const xy = (x, y) => [w * .3 + (x - center) * scale, cy - y * scale];
-      const upper = xy(0, lane * 1.5)[1], lower = xy(0, -lane / 2)[1];
-      c.fillStyle = '#dce3d7'; c.fillRect(0, 0, w, h);
-      c.fillStyle = '#434f4d'; c.fillRect(0, upper, w, lower - upper);
-      c.fillStyle = '#758174'; c.fillRect(0, upper - 3, w, 3); c.fillRect(0, lower, w, 3);
-      const lines = data.road_lines ?? [[[-1000,-lane/2],[10000,-lane/2]],[[-1000,lane/2],[10000,lane/2]],[[-1000,lane*1.5],[10000,lane*1.5]]];
-      lines.forEach((line, i) => {
-        c.beginPath(); line.forEach(([x,y], j) => { const p = xy(x,y); if (j) c.lineTo(...p); else c.moveTo(...p); });
-        c.strokeStyle = '#e3e5d6'; c.lineWidth = 1.6; c.setLineDash(i === 1 ? [14,14] : []); c.stroke();
-      });
-      c.setLineDash([]); c.font = '12px sans-serif'; c.textAlign = 'left'; c.fillStyle = '#f0f3e8';
-      c.fillText('ADJACENT LANE', 12, upper + 18); c.fillText('EGO LANE', 12, lower - 12);
-      const start = center - w * .3 / scale, tick = windowMetres < 40 ? 5 : 10;
-      c.textAlign = 'center'; c.fillStyle = '#3f573d';
-      for (let x = Math.ceil(start / tick) * tick; x < start + w / scale; x += tick) {
-        const px = xy(x,0)[0]; if (px < 24 || px > w - 24) continue; c.fillText(x + ' m', px, h - 5);
-      }
-      const frames = side.frames[k] || [];
-      if (name === 'cv' && byId('prediction').checked) for (const frame of frames) {
-        if (!frame.predicted.length) continue;
-        const o = frame.observed; c.beginPath(); c.moveTo(...xy(o.x.at(-1),o.y.at(-1)));
-        frame.predicted.forEach(p => c.lineTo(...xy(...p)));
-        c.strokeStyle = '#f3bc72'; c.lineWidth = 2.3; c.setLineDash([6,5]); c.stroke(); c.setLineDash([]);
-      }
-      const next = Math.min(k + 1, side.x.length - 1);
-      const ego = xy(side.x[k] + (side.x[next] - side.x[k]) * f, side.y[k] + (side.y[next] - side.y[k]) * f);
-      const finite = frames.filter(t => t.considered && t.ttc != null).sort((a,b) => a.ttc - b.ttc)[0];
-      const agent = finite ? data.agents.find(a => a.agent_id === finite.agent_id) :
-        [...data.agents].sort((a,b) => Math.hypot(sample(a.t,a.x,panelTime)-sample(data.t,side.x,panelTime), sample(a.t,a.y,panelTime)-sample(data.t,side.y,panelTime)) -
-          Math.hypot(sample(b.t,b.x,panelTime)-sample(data.t,side.x,panelTime), sample(b.t,b.y,panelTime)-sample(data.t,side.y,panelTime)))[0];
-      if (agent) {
-        const target = xy(sample(agent.t,agent.x,panelTime), sample(agent.t,agent.y,panelTime));
-        c.beginPath(); c.moveTo(...ego); c.lineTo(...target); c.strokeStyle = '#d7e9e9'; c.lineWidth = 2; c.setLineDash([5,5]); c.stroke(); c.setLineDash([]);
-        const frame = frames.find(t => t.agent_id === agent.agent_id);
-        const hit = side.first_collision_t != null && panelTime >= side.first_collision_t;
-        let label;
-        if (hit) label = 'Contact at ' + seconds(side.first_collision_t) + ' · frozen';
-        else if (frame?.considered === false) label = side.label === 'Reactive' ? 'Outside ego lane · not assessed' : 'Not assessed';
-        else if (frame?.ttc != null) label = 'Assessed TTC  ' + fmt(frame.ttc,2) + ' s';
-        else label = 'No assessed conflict';
-        c.font = (frame?.ttc != null && !hit ? '600 17px' : '600 13px') + ' sans-serif';
-        const boxWidth = Math.min(w - 20, c.measureText(label).width + 24);
-        const midX = (ego[0] + target[0]) / 2, midY = (ego[1] + target[1]) / 2;
-        const labelX = Math.max(boxWidth / 2 + 8, Math.min(w - boxWidth / 2 - 8, midX));
-        c.beginPath(); c.moveTo(midX,midY); c.lineTo(labelX,34); c.strokeStyle = '#a9c2c0'; c.lineWidth = 1; c.stroke();
-        const warning = hit || (k < side.executed_steps && side.action[k] === 'brake');
-        rounded(c,labelX-boxWidth/2,7,boxWidth,28,5,warning?'#ffede6':'#f4f7ed');
-        c.fillStyle = warning ? '#9b2f25' : '#203f39'; c.textAlign = 'center'; c.fillText(label,labelX,26);
-      }
-      for (const a of data.agents) car(c,...xy(sample(a.t,a.x,panelTime),sample(a.t,a.y,panelTime)),sample(a.t,a.heading,panelTime),scale,'orange',false,'AGENT',{fontSize:13,width:60,above:true});
-      const hit = side.first_collision_t != null && panelTime >= side.first_collision_t;
-      car(c,...ego,side.heading[k],scale,'blue',!hit && k < side.executed_steps && side.action[k] === 'brake','EGO',{fontSize:13,width:48});
     }
   };
 })();

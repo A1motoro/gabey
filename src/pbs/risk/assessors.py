@@ -24,8 +24,13 @@ from pbs.types import RiskContext, RiskEstimate, Scenario, Trajectory
 MAX_UNCERTAINTY_SIDE_PAD = 1.5  # m per side (L3 spec P-T3)
 
 
+def uncertainty_padding(std, scale):
+    """Total added length and width in metres, along the last axis of std."""
+    return 2.0 * np.minimum(scale * std, MAX_UNCERTAINTY_SIDE_PAD)
+
+
 def _is_bool(value) -> bool:
-    return isinstance(value, (bool, np.bool_))
+    return isinstance(value, bool | np.bool_)
 
 
 def _ctx_dimensions(ctx: RiskContext) -> tuple[float, float]:
@@ -189,9 +194,8 @@ class PredictiveAssessor(RiskAssessor):
             )
         else:
             aligned_std = std
-        side_lon = np.minimum(self.uncertainty_scale * aligned_std[:, 0], MAX_UNCERTAINTY_SIDE_PAD)
-        side_lat = np.minimum(self.uncertainty_scale * aligned_std[:, 1], MAX_UNCERTAINTY_SIDE_PAD)
-        return 2.0 * side_lon, 2.0 * side_lat
+        padding = uncertainty_padding(aligned_std, self.uncertainty_scale)
+        return padding[:, 0], padding[:, 1]
 
     def assess(self, ctx: RiskContext, history: Trajectory) -> RiskEstimate:
         from pbs.risk.ttc import assess_risk, forecast_headings
@@ -202,7 +206,8 @@ class PredictiveAssessor(RiskAssessor):
         age = ctx.t_now - history.t[-1]
         if not np.isfinite(age) or age < -1e-9:
             raise ValueError("history cannot be newer than the risk context")
-        age = max(0.0, float(age))
+        # The same frame can be timestamped 0.3 in JSON and 0.30000000000000004 in the loop.
+        age = 0.0 if abs(age) <= 1e-9 else float(age)
         extra = int(np.ceil(age / ctx.dt))
         forecast = self.predictor.predict(history, ctx.horizon + extra, ctx.dt)
         if forecast.shape != (ctx.horizon + extra, 2):
