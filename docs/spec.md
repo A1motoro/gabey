@@ -16,8 +16,8 @@
 | 项 | 内容 |
 | --- | --- |
 | Baselines（三层） | **Reactive**（无预测）→ **Predictive**（CV / CA / CTRV / LR）→ **Oracle**（真实未来，上界） |
-| 决策 | TTC 阈值二值刹车 (cruise / brake) |
-| 仿真 | 2D 离散时间闭环；ego 自主仿真，agent log replay |
+| 决策 | 二值刹车（cruise / brake）。L1 历史实验用单阈值，L2 闭环基线用 [TTC 滞回制动](l2-baseline.md#制动与碰撞) |
+| 仿真 | 2D 离散时间闭环。ego 自主仿真，agent log replay。L1 历史实验使用圆形判定，L2 使用[定向矩形车身](l2-baseline.md#制动与碰撞) |
 | 场景 | 参数化合成：`cut_in`（quintic 换道 + 横向加速度约束）、`lead_brake`、`crossing`；**必须含 benign 样本** |
 | 评估 | ADE/FDE、碰撞率、counterfactual 误报率、最小间距、刹车时机、cut-in **lead time** |
 | 核心图 | Reactive / CV / CA / Oracle 四条 failure boundary 叠加在 (gap_d, rel_v) 平面 |
@@ -25,7 +25,13 @@
 
 ### 1.2 Out of scope
 
-CARLA / ROS / Docker / GPU；perception；横向控制 (steering)；LSTM / Transformer；3D 与车辆动力学（点质量 + 圆形 footprint）。nuScenes mini 仅作可选增强，优先级低于场景物理合理性。
+CARLA / ROS / Docker / GPU；真实传感器接入与通用语义 perception；横向控制 (steering)；LSTM / Transformer；3D 与车辆动力学（采用二维点质量运动和简化碰撞几何）。Waymo Open Motion 真实轨迹回放仅作可选增强，优先级低于场景物理合理性（2026-11 将 nuScenes 改为原生 10 Hz WOMD）。
+
+可选例外（PR #24）：纯 NumPy 白盒 2D LiDAR 几何感知用于研究观测误差，默认
+`perception_model=None` 保留真值轨迹基准。新增 `pbs.perception` 和独立遮挡案例由本 PR
+维护者负责；`pbs.sim` 的所有权仍归 C，仅添加兼容的可选入口；exp08 是独立案例演示，
+不替代 D 的主实验矩阵和评分窗口。该扩展不包含真实雷达硬件、语义分类或 Oracle
+真值 ID 关联，范围与限制见 [2D LiDAR 说明](2d_lidar_guide.md)。
 
 ### 1.3 分层交付 (fallback ladder)
 
@@ -34,7 +40,7 @@ CARLA / ROS / Docker / GPU；perception；横向控制 (steering)；LSTM / Trans
 | L0 底线 | 接口冻结 + skeleton | — |
 | L1 保底 | CV + ADE/FDE；**Reactive vs CV** 在 cut_in 上的 TTC 刹车与 timeline；lead time | "prediction 让刹车提前了 x 秒" |
 | L2 核心 | + CA、CTRV、Oracle；counterfactual 误报 + trade-off；**四边界叠加图** | "安全区扩大了多少 / 预测误差代价多少" |
-| L3 加码 | LR predictor；latency 实验；nuScenes | 可随时裁剪 |
+| L3 加码 | LR predictor；latency 实验；Waymo Open Motion 真实回放 | 可随时裁剪；A 的数据与 Reactive/CV 证据已完成，见 `L3_waymo_case_study.md` |
 
 ### 1.4 关键定义：Reactive ≠ CV（proposal 中须写死）
 
@@ -49,7 +55,7 @@ CARLA / ROS / Docker / GPU；perception；横向控制 (steering)；LSTM / Trans
 
 ### 1.5 关键定义：False brake（counterfactual）
 
-同一场景跑 `NeverBrakePolicy`：不碰撞 → 该场景 **benign**；benign 场景中任何刹车都是 false brake。场景集必须包含"看起来危险但实际安全"的 cut-in（如 rel_v ≤ 0、大 gap_d），否则误报率恒为 0。
+同一场景跑 `NeverBrakePolicy`。D 的 L2 比较用两个窗口（2026-11-24，A、C 同意）：15 s 内接触为 **dangerous**；15 s 之后、19 s 之内接触为 **late contact**，不进入碰撞率或误刹率；19 s 内不接触为 **benign**。benign 场景里，前 15 s 内下达的刹车是 false brake。场景集必须包含"看起来危险但实际安全"的 cut-in（如 rel_v ≤ 0、大 gap_d），否则误报率恒为 0。
 
 ## 2. Modules
 
@@ -67,13 +73,13 @@ CARLA / ROS / Docker / GPU；perception；横向控制 (steering)；LSTM / Trans
 
 ## 3. 实验矩阵 (M4)
 
-`systems × kind × param grid × ttc_threshold [× latency]`，一次运行一行 DataFrame，其余全部是 groupby。
+闭环实验以 [L2 基线规范](l2-baseline.md) 为准。每次运行记录系统、场景参数、滞回进入与退出阈值、时域、延迟和碰撞几何。阈值扫描在输出中记录实际的阈值对。碰撞前间距与首次接触时间按规范里的日志字段导出。
 
 | 实验 | 系统 | 输出 |
 | --- | --- | --- |
 | exp01 | CV / CA / CTRV / LR | ADE/FDE vs horizon |
 | exp02 | CORE = Reactive / CV / CA / Oracle | 碰撞率 vs 误报率 trade-off |
-| exp03 | CORE | **四边界叠加图**；面积差 = prediction 收益 / 预测误差代价；对照刹停距离 `d = v·t_react + v²/(2a)` |
+| exp03 | CORE | **四边界叠加图**；面积差 = prediction 收益 / 预测误差代价；对照 1D 刹停下界 `d = 5.0 + v_rel²/(2a)`（L2 矩形车长 5.0 m；旧 L1 圆形为 `2.5 + v_rel²/(2a)`） |
 | exp04 | CV（+Reactive） | latency 敏感性 |
 | exp05 | Reactive vs CV / CTRV | cut-in lead time 分布 |
 

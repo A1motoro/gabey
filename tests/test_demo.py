@@ -1,6 +1,8 @@
 """Demo output must be faithful to the Python simulation, not a scripted animation."""
 
 import json
+import os
+import socket
 import subprocess
 import sys
 import threading
@@ -39,10 +41,10 @@ def test_demo_matches_simulation_and_is_strict_json(rel_v):
         assert shown["ttc"] == [float(t) if np.isfinite(t) else None for t in direct.ttc]
     if rel_v == 5:
         assert result["systems"]["reactive"]["summary"]["brake_onset_t"] == pytest.approx(2)
-        assert result["systems"]["cv"]["summary"]["brake_onset_t"] == pytest.approx(1.7)
-        assert result["lead_time_s"] == pytest.approx(0.3)
-        assert result["systems"]["reactive"]["summary"]["brake_count"] == 3
-        assert result["systems"]["cv"]["summary"]["brake_count"] == 5
+        assert result["systems"]["cv"]["summary"]["brake_onset_t"] == pytest.approx(1.0)
+        assert result["lead_time_s"] == pytest.approx(1.0)
+        assert result["systems"]["reactive"]["summary"]["brake_count"] == 2
+        assert result["systems"]["cv"]["summary"]["brake_count"] == 4
         for shown in result["systems"].values():
             assert shown["summary"]["brake_duration_s"] == pytest.approx(0.8)
             assert shown["braking"]["count"][-1] == shown["summary"]["brake_count"]
@@ -144,9 +146,17 @@ def test_collision_case_is_not_relabelled_safe():
     assert any(s["summary"]["collision"] for s in result["systems"].values())
 
 
-def test_http_assets_errors_and_results():
+def test_http_assets_errors_and_results(tmp_path):
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", 0), DemoHandler)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), DemoHandler, bind_and_activate=False)
+        if os.name == "nt":
+            # Windows SO_REUSEADDR can let the subprocess bind the reserved port.
+            # Reserve it exclusively so the port-in-use assertion tests the same
+            # condition as on POSIX, without changing the production server.
+            server.allow_reuse_address = False
+            server.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        server.server_bind()
+        server.server_activate()
     except PermissionError:
         pytest.skip("Local socket binding is disabled in this sandbox.")
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -178,10 +188,12 @@ def test_http_assets_errors_and_results():
             assert 'id="mode-events"' in presentation
             assert 'id="mode-full"' in presentation
             assert '<details id="advanced-parameters" open>' in presentation
+            assert 'id="left_input"' in presentation
+            assert 'id="point-layer"' in presentation
             assert 'href="/"' in presentation
         with urlopen(Request(base + "/api/simulate", data=b"{}")) as response:
             result = json.load(response)
-            assert result["lead_time_s"] == pytest.approx(0.3)
+            assert result["lead_time_s"] == pytest.approx(1.0)
         for path, body, status in [
             ("/api/simulate", b'{"gap_d":0}', 400),
             ("/api/simulate", b'{"gap_d":NaN}', 400),
@@ -211,9 +223,11 @@ def test_http_assets_errors_and_results():
                 "--port",
                 str(server.server_port),
             ],
-            cwd="/tmp",
+            cwd=tmp_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            env=dict(os.environ, PYTHONIOENCODING="utf-8"),
             timeout=10,
         )
         assert completed.returncode == 1
@@ -238,5 +252,5 @@ def test_demo_keeps_braking_inside_hysteresis_band():
                 state = "cruise"
             assert action == state
     reactive = result["systems"]["reactive"]
-    assert 2 <= reactive["ttc"][24] <= 3
-    assert reactive["action"][24] == "brake"
+    assert 2 <= reactive["ttc"][26] <= 3
+    assert reactive["action"][26] == "brake"

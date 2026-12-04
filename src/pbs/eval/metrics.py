@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from pbs.sim.policy import is_braking_action
 from pbs.types import SimLog
 
 
@@ -28,13 +29,13 @@ def brake_activity(log: SimLog) -> dict:
     counts, durations, episodes = [], [], []
     dt = float(log.t[-1] - log.t[-2]) if len(log.t) > 1 else 0.0
     for k, t in enumerate(log.t):
-        if k and k - 1 < end and log.action[k - 1] == "brake":
+        if k and k - 1 < end and is_braking_action(log.action[k - 1]):
             elapsed += float(t - log.t[k - 1])
         if k < end:
-            if log.action[k] == "brake" and start is None:
+            if is_braking_action(log.action[k]) and start is None:
                 start = float(t)
                 count += 1
-            elif log.action[k] != "brake" and start is not None:
+            elif not is_braking_action(log.action[k]) and start is not None:
                 episodes.append(
                     {
                         "start_t": start,
@@ -60,17 +61,31 @@ def brake_activity(log: SimLog) -> dict:
     }
 
 
-def evaluate(log: SimLog, benign: bool) -> dict:
-    """benign: from pbs.eval.counterfactual.is_benign(scenario), computed once per scenario."""
+def evaluate(log: SimLog, benign: bool, decision_end: float | None = None) -> dict:
+    """benign: from pbs.eval.counterfactual.is_benign(scenario), computed once per scenario.
+
+    ``decision_end``: only a brake commanded before this time counts as a false brake.
+    ``brake_onset_t`` is the first brake of the whole run either way.
+    """
     end = log.executed_steps if log.executed_steps is not None else len(log.t)
+    contact = log.first_collision_t
     onset = next(
-        (ti for ti, a in zip(log.t[:end], log.action[:end], strict=True) if a == "brake"),
+        (
+            ti
+            for ti, a in zip(log.t[:end], log.action[:end], strict=True)
+            if is_braking_action(a) and (contact is None or ti < contact - 1e-9)
+        ),
         None,
     )
-    braked = onset is not None
+    braked = onset is not None and (decision_end is None or onset < decision_end - 1e-9)
+    min_dist_until_contact = (
+        log.min_dist_until_contact if log.min_dist_until_contact is not None else log.min_dist
+    )
     return {
         "collision": log.collision,
+        "first_collision_t": contact,
         "min_dist": log.min_dist,
+        "min_dist_until_contact": min_dist_until_contact,
         "brake_onset_t": onset,
         "false_brake": benign and braked,
         "benign": benign,
