@@ -149,6 +149,11 @@ def _stress_suite(
     n_per_family: int, base_seed: int = 10000
 ) -> list[tuple[str, str, object, float, int]]:
     """Held-out parameterized LiDAR stress scenarios (strictly disjoint from training seeds)."""
+    if base_seed < 0 or base_seed + 3000 + n_per_family > gld.RESERVED_EVAL_SEED_MAX:
+        raise ValueError(
+            f"Stress seeds must stay within [0, {gld.RESERVED_EVAL_SEED_MAX}) "
+            "to remain strictly disjoint from training seeds"
+        )
     cases = []
     for i in range(n_per_family):
         rng_p = np.random.default_rng(base_seed + 1000 + i)

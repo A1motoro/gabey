@@ -24,10 +24,12 @@ from pbs.data.womd import (
     shard_paths,
     track_arrays,
 )
-from pbs.sim.collision import VEHICLE_LENGTH, VEHICLE_WIDTH
 from pbs.types import Scenario, Trajectory
 
 DEFAULT_FIXTURES_DIR = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
+# Fallback vehicle geometry when WOMD bounding boxes are missing (kept local to M1).
+DEFAULT_VEHICLE_LENGTH = 5.0
+DEFAULT_VEHICLE_WIDTH = 2.5
 
 
 def frozen_test_scenario_ids(fixtures_dir: str | Path = DEFAULT_FIXTURES_DIR) -> frozenset[str]:
@@ -71,8 +73,8 @@ def _median_size(track, valid: np.ndarray) -> tuple[float, float]:
     widths = [
         float(s.width) for s, ok in zip(track.states, valid, strict=True) if ok and s.width > 0.5
     ]
-    length = float(np.median(lengths)) if lengths else VEHICLE_LENGTH
-    width = float(np.median(widths)) if widths else VEHICLE_WIDTH
+    length = float(np.median(lengths)) if lengths else DEFAULT_VEHICLE_LENGTH
+    width = float(np.median(widths)) if widths else DEFAULT_VEHICLE_WIDTH
     return float(np.clip(length, 2.0, 22.0)), float(np.clip(width, 1.2, 4.0))
 
 

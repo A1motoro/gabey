@@ -153,9 +153,13 @@ def test_highd_right_handed_coordinates_and_truck_sizes(tmp_path: Path):
     assert sc_dir2.params["has_truck"] is True
     assert sc_dir2.params["agent_sizes"]["highd_01_v3"] == (16.0, 2.5)
 
-    # Verify highD Scenario runs end-to-end in PerceptionPipeline + NeuralPredictor.
+    # Verify highD Scenario runs end-to-end in PerceptionPipeline + shipped LiDAR weights.
+    lidar_weights = ROOT / "src/pbs/prediction/weights/waymo_nn_lidar.npz"
     pipe = PerceptionPipeline(sensor=Lidar2DSensor(n_beams=360, range_noise_std=0.02, seed=1))
-    assessor = PredictiveAssessor(NeuralPredictor(use_lane=True), uncertainty_scale=0.0)
+    assessor = PredictiveAssessor(
+        NeuralPredictor(weights_path=lidar_weights, use_lane=True),
+        uncertainty_scale=0.0,
+    )
     log = run_sim(
         sc_dir2, assessor, StagedBrakingPolicy(), duration=6.0, horizon=30, perception_model=pipe
     )

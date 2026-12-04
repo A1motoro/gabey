@@ -1,6 +1,6 @@
 # Plan 3 验证报告：感知域随机化与抗 LiDAR 噪声神经预测器（`waymo_nn_lidar.npz`）
 
-> **模块定位**：面向 2D LiDAR 感知前端（[`pbs.perception`](../src/pbs/perception/)）的多源域随机化抗噪轨迹预测器与闭环双向安全评测（[`src/pbs/data/highd.py`](../src/pbs/data/highd.py)、[`src/pbs/data/womd_lidar.py`](../src/pbs/data/womd_lidar.py)、[`experiments/generate_lidar_dataset.py`](../experiments/generate_lidar_dataset.py)、[`experiments/train_lidar_neural.py`](../experiments/train_lidar_neural.py)、[`experiments/exp10_lidar_robust_nn.py`](../experiments/exp10_lidar_robust_nn.py)）。**严格零侵入**：不修改 `pbs.types`、`pbs.prediction.neural`、`experiments/train_waymo_neural.py` 以及既有基线权重 `waymo_nn_lane.npz` / `waymo_nn_traj.npz`。
+> **模块定位**：面向 2D LiDAR 感知前端（[`pbs.perception`](../src/pbs/perception/)）的多源域随机化抗噪轨迹预测器与闭环双向安全评测（[`src/pbs/data/highd.py`](../src/pbs/data/highd.py)、[`src/pbs/data/womd_lidar.py`](../src/pbs/data/womd_lidar.py)、[`experiments/generate_lidar_dataset.py`](../experiments/generate_lidar_dataset.py)、[`experiments/train_lidar_neural.py`](../experiments/train_lidar_neural.py)、[`experiments/exp10_lidar_robust_nn.py`](../experiments/exp10_lidar_robust_nn.py)）。**严格零侵入**：不修改 `pbs.types`、`pbs.prediction.neural`、`experiments/train_waymo_neural.py` 以及既有基线权重 `waymo_nn_lane.npz` / `waymo_nn_traj.npz`。按仓库冻结接口「只加不改」约定，本扩展仅新增可选数据适配器、独立权重文件与实验脚本，不修改默认 `SYSTEMS` 注册表或 `evaluate()` 评测契约。
 
 ---
 
@@ -10,7 +10,8 @@
 2. **数据与泄漏防线**：
    - 场景 / 录音级严格 `80/20` 切分（`run4` 训练集 **`154,872` 样本 / `3,893` 场景**，验证集 **`39,957` 样本 / `976` 场景**，`scenario_id` 重叠数 **`0`**）；
    - `highD` 全部 60 段德国高速真实录音按 `48 / 12` 录音隔离；
-   - Waymo（WOMD v1.2）仅使用 `training` 目录 15 个分片（`00057..00071-of-01000`，`800` 场景 `640 / 160` 切分），自动排除且已验证 **12 个冻结测试 ID（`tests/fixtures/`）0 泄漏**。
+   - Waymo（WOMD v1.2）仅使用 `training` 目录 15 个分片（`00057..00071-of-01000`，`800` 场景 `640 / 160` 切分），自动排除且已验证 **12 个冻结测试 ID（`tests/fixtures/`）0 泄漏**；
+   - 合成训练随机种子（`>= 100,000`）与 `exp10` 压力评测种子（`[0, 100,000)`）在代码中按 `RESERVED_EVAL_SEED_MAX = 100_000` 强制划区隔离。
 
 ---
 
@@ -79,7 +80,7 @@
 
 使用 [`NeuralPredictor(weights_path="src/pbs/prediction/weights/waymo_nn_lidar.npz", use_lane=True)`](../src/pbs/prediction/neural.py) 搭配 [`PredictiveAssessor(uncertainty_scale=kappa)`](../src/pbs/risk/assessors.py)：
 
-- **默认均衡档 `κ = 0.5`（推荐）**：邻道幽灵刹车率由 `nn_clean` 的 `90%` 降至 **`65%`**，平均刹车步数较 `nn_clean_ua` 减少 **61.5%**（`27.80 → 10.70`），遮挡切入双向安全率跃升至 **`95%`**，急刹前碰 **`0%`**，Canonical 全部核心危险场景安全。
+- **默认均衡档 `κ = 0.5`（推荐）**：邻道幽灵刹车率由 `nn_clean` 的 `90%` 降至 **`65%`**，平均刹车步数较 `nn_clean_ua` 减少 **61.5%**（`27.80 → 10.70`），遮挡切入双向安全率跃升至 **`95%`**，急刹前碰 **`0%`**，Canonical 全部 5 个案例均前向零碰撞（其中 `cut_in`、`occluded_cut_in`、`waymo_dangerous` 双向完全安全；`noisy_lead_brake` 与良性单例 `adjacent_partial_occlusion` 无前碰但发生后车追尾，后者在 `κ = 0.0` 下双向安全）。
 - **低误刹舒适档 `κ = 0.0`**：幽灵刹车率全场最低（`55%` / `6.15` 步），冻结 Waymo Control 误刹仅 **`1/5`**，且前碰率仍为 **`0%`**。
 - **高安全保守档 `κ = 1.0`**：邻道遮挡与遮挡切入双向安全率**双双达到 `95%`**，同时刹车步数仍比 `nn_clean_ua` 减少 **35.3%**（`27.80 → 18.00`）。
 
@@ -98,4 +99,4 @@ MPLCONFIGDIR=/tmp python3 experiments/exp10_lidar_robust_nn.py --n-stress 20 --o
 bash experiments/run_plan3_run4.sh
 ```
 
-完整对比日志详见 [`comparison_summary.md`](../outputs/logs/lidar_robust_nn/plan3_batch/comparison_summary.md) 与结构化摘要 [`plan3_lidar_nn_summary.json`](plan3_lidar_nn_summary.json)。
+入库冻结结构化摘要详见 [plan3_lidar_nn_summary.json](plan3_lidar_nn_summary.json)（完整本地运行归档位于未入库目录 `outputs/logs/lidar_robust_nn/`）。

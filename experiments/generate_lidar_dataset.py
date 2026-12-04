@@ -59,6 +59,8 @@ from pbs.utils import state_at
 
 DEFAULT_OUT_DIR = ROOT / "data"
 FORBIDDEN_FIXTURES_DIR = (ROOT / "tests" / "fixtures").resolve()
+# Seeds in [0, RESERVED_EVAL_SEED_MAX) are reserved exclusively for held-out evaluation suites.
+RESERVED_EVAL_SEED_MAX = 100_000
 
 # Default scenario counts (full scale vs --quick smoke mode).
 FULL_COUNTS = {
@@ -751,6 +753,14 @@ def _validate_waymo_dir(waymo_dir: Path) -> list[Path]:
     return paths
 
 
+def _draw_train_seed(rng: np.random.Generator) -> int:
+    """Draw a synthetic training seed outside [0, RESERVED_EVAL_SEED_MAX)."""
+    sc_seed = int(rng.integers(0, 2**31 - 1))
+    while sc_seed < RESERVED_EVAL_SEED_MAX:
+        sc_seed = int(rng.integers(0, 2**31 - 1))
+    return sc_seed
+
+
 def build_specs(
     counts: dict[str, int],
     *,
@@ -769,7 +779,7 @@ def build_specs(
         perm = rng.permutation(n_sc)
         val_set = set(perm[:n_val].tolist())
         for i in range(n_sc):
-            sc_seed = int(rng.integers(0, 2**31 - 1))
+            sc_seed = _draw_train_seed(rng)
             specs.append(
                 ScenarioSpec(
                     scenario_id=f"{kind}_{i:06d}",
@@ -787,7 +797,7 @@ def build_specs(
         perm = rng.permutation(n_w)
         val_set = set(perm[:n_val].tolist())
         for i, path in enumerate(waymo_paths):
-            sc_seed = int(rng.integers(0, 2**31 - 1))
+            sc_seed = _draw_train_seed(rng)
             specs.append(
                 ScenarioSpec(
                     scenario_id=f"waymo_{path.stem}",
