@@ -1,0 +1,13 @@
+{
+  "full_tests_passed": 614,
+  "full_tests_elapsed_s": 174.28,
+  "ruff": "passed",
+  "git_diff_check": "passed",
+  "exact_packet_prefixes_checked": [
+    1000,
+    10000,
+    100000
+  ],
+  "validation_sha256": "0285fadf5e360c6425117f33f1985ddffd57c9fa28643dd985fe5e216fd5527e",
+  "reproduction": "All tensor arrays and provenance match original local subsets; cloud uses prepared prefixes"
+}
