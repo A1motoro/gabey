@@ -1,0 +1,107 @@
+{
+  "verified": true,
+  "source_archive_sha256": "c2b56ea05a70b655cbc52d9eba3d83dd7df9658ba4384918545ce6d207fde9c2",
+  "world_interface_max_diff": 4.176795499688524e-06,
+  "max_numpy_pytorch_diff": 2.31e-05,
+  "total_training_seconds": 106.53999999999999,
+  "model_size_bytes": 12150886,
+  "ade_2s_improvement_pct": 4.610427695012564,
+  "ade_4s_improvement_pct": 3.559730492996749,
+  "ood_auc": {
+    "2": 0.8609467455621302,
+    "3": 0.8155818540433925,
+    "10": 0.8429752066115702
+  },
+  "ood_group_means": [
+    {
+      "ood": false,
+      "frames": 2,
+      "ade_4s": 0.5130798559194961,
+      "epistemic_rms": 0.1451775042492238,
+      "epistemic_lat": 0.07158207192877121,
+      "aleatoric_lat": 0.6289871394042253
+    },
+    {
+      "ood": false,
+      "frames": 3,
+      "ade_4s": 0.5300049225138234,
+      "epistemic_rms": 0.13992092710725368,
+      "epistemic_lat": 0.0683075666526802,
+      "aleatoric_lat": 0.6326855628262474
+    },
+    {
+      "ood": false,
+      "frames": 6,
+      "ade_4s": 1.1196427939793363,
+      "epistemic_rms": 0.08860649440770335,
+      "epistemic_lat": 0.037963824905406146,
+      "aleatoric_lat": 0.7841473410564438
+    },
+    {
+      "ood": false,
+      "frames": 8,
+      "ade_4s": 0.8221728019103609,
+      "epistemic_rms": 0.10788117249647465,
+      "epistemic_lat": 0.0641006183095923,
+      "aleatoric_lat": 0.805961311073973
+    },
+    {
+      "ood": false,
+      "frames": 10,
+      "ade_4s": 0.40781172402191496,
+      "epistemic_rms": 0.12675243524517185,
+      "epistemic_lat": 0.06754756773232123,
+      "aleatoric_lat": 0.6384530626919153
+    },
+    {
+      "ood": true,
+      "frames": 2,
+      "ade_4s": 0.619498404720222,
+      "epistemic_rms": 0.2524861261550924,
+      "epistemic_lat": 0.12876036143787994,
+      "aleatoric_lat": 0.43442727286684685
+    },
+    {
+      "ood": true,
+      "frames": 3,
+      "ade_4s": 0.5298341007410421,
+      "epistemic_rms": 0.21969049286771905,
+      "epistemic_lat": 0.12333951052400123,
+      "aleatoric_lat": 0.4468580178756643
+    },
+    {
+      "ood": true,
+      "frames": 6,
+      "ade_4s": 1.3427542088827131,
+      "epistemic_rms": 0.15167822476929263,
+      "epistemic_lat": 0.11999495121987198,
+      "aleatoric_lat": 0.7771830521340104
+    },
+    {
+      "ood": true,
+      "frames": 8,
+      "ade_4s": 0.6181542243146322,
+      "epistemic_rms": 0.16610889702133055,
+      "epistemic_lat": 0.12760200356124182,
+      "aleatoric_lat": 0.8395885411685254
+    },
+    {
+      "ood": true,
+      "frames": 10,
+      "ade_4s": 0.36614979107433426,
+      "epistemic_rms": 0.19036995900404216,
+      "epistemic_lat": 0.12035621628516904,
+      "aleatoric_lat": 0.4663786696371014
+    }
+  ],
+  "waymo_ade_mean": 2.139539681695418,
+  "waymo_epistemic_lat": 0.07425800995462534,
+  "checks": [
+    "world coordinates and horizon resampling",
+    "total variance identity",
+    "pure NumPy",
+    "rate denominators recomputed",
+    "all executed timeline grids",
+    "nonnegative ego speed"
+  ]
+}

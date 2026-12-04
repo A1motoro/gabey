@@ -1,6 +1,7 @@
 from pbs.prediction.base import Predictor, StaticPredictor
 from pbs.prediction.constant import ConstantAccelPredictor, ConstantVelocityPredictor
 from pbs.prediction.ctrv import CTRVPredictor
+from pbs.prediction.ensemble import EnsemblePredictor, decompose_uncertainty
 from pbs.prediction.features import (
     extract_lane_features,
     extract_traj_features,
@@ -18,6 +19,8 @@ __all__ = [
     "CTRVPredictor",
     "LinearRegressionPredictor",
     "NeuralPredictor",
+    "EnsemblePredictor",
+    "decompose_uncertainty",
     "OraclePredictor",
     "extract_traj_features",
     "extract_traj_matrix",

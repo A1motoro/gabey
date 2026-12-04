@@ -1,0 +1,17 @@
+{
+  "reviewed_head": "ef4a8e6482aa626e13e372236c0e063a5ec564fa",
+  "original_working_tree_tests": {"passed": 613, "skipped": 1, "failed": 0, "seconds": 122.76},
+  "original_git_archive_tests": {"passed": 611, "skipped": 3, "failed": 0, "seconds": 120.84},
+  "original_shipped_model_smoke": {
+    "verified": true,
+    "model_sha256": "f8f4a8b52084fb1a5c3e3f28eb05b9cb12cd57ea620d1311dc246474a4602056",
+    "members": 10,
+    "independent_member_moments_checked": true,
+    "total_variance_checked": true,
+    "torch_imported": false
+  },
+  "revised_working_tree_tests": {"passed": 618, "skipped": 1, "failed": 0, "seconds": 125.79},
+  "revised_ensemble_tests": {"passed": 28, "failed": 0},
+  "scope": "Author-side local revalidation; not an independent reviewer approval or CI run",
+  "delivery": "Locally verified review revisions prepared for PR #27"
+}

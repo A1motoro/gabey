@@ -1,0 +1,349 @@
+{
+  "complete": true,
+  "smoke_only": false,
+  "members": 10,
+  "validation": [
+    {
+      "members": 1,
+      "ade_2s": 0.26452216578350174,
+      "fde_2s": 0.7257635114889729,
+      "ade_4s": 0.9499550859607988,
+      "fde_4s": 2.636459716156177,
+      "moment_gaussian_nll": 0.33242673131633704,
+      "coverage_1sigma_lat": 0.8614293981481481,
+      "coverage_2sigma_lat": 0.9673900462962963,
+      "mixture_nll": 0.33242673131633704,
+      "aleatoric_lat": 0.3846950094018026,
+      "epistemic_lat": 0.0
+    },
+    {
+      "members": 3,
+      "ade_2s": 0.2574888018360196,
+      "fde_2s": 0.7096832381830096,
+      "ade_4s": 0.9357570501017252,
+      "fde_4s": 2.6098910706381737,
+      "moment_gaussian_nll": 0.3863201955228081,
+      "coverage_1sigma_lat": 0.8753038194444445,
+      "coverage_2sigma_lat": 0.9716001157407408,
+      "mixture_nll": 0.3582916412460171,
+      "aleatoric_lat": 0.3928773694937234,
+      "epistemic_lat": 0.041813805686211576
+    },
+    {
+      "members": 5,
+      "ade_2s": 0.2526008890799889,
+      "fde_2s": 0.6959287627521031,
+      "ade_4s": 0.9187149446546781,
+      "fde_4s": 2.569119276700701,
+      "moment_gaussian_nll": 0.3444036600911279,
+      "coverage_1sigma_lat": 0.8810185185185185,
+      "coverage_2sigma_lat": 0.9711082175925926,
+      "mixture_nll": 0.31257269729372195,
+      "aleatoric_lat": 0.38936528096639,
+      "epistemic_lat": 0.050496587112797524
+    },
+    {
+      "members": 10,
+      "ade_2s": 0.2523265625927721,
+      "fde_2s": 0.6936026669462547,
+      "ade_4s": 0.9161392450960787,
+      "fde_4s": 2.5627854939039234,
+      "moment_gaussian_nll": 0.35504087503194226,
+      "coverage_1sigma_lat": 0.8803819444444444,
+      "coverage_2sigma_lat": 0.9710069444444445,
+      "mixture_nll": 0.31987579236952846,
+      "aleatoric_lat": 0.38492047617812725,
+      "epistemic_lat": 0.05582143132287546
+    }
+  ],
+  "latency": {
+    "mean_ms": 0.841764744,
+    "p50_ms": 0.83598,
+    "p95_ms": 0.8843701999999999,
+    "iters": 500
+  },
+  "ood_auc": {
+    "2": 0.8609467455621302,
+    "3": 0.8155818540433925,
+    "10": 0.8429752066115702
+  },
+  "n_closed_loop_runs": 402,
+  "n_waymo_slices": 30,
+  "closed_loop_rates": [
+    {
+      "model": "cv",
+      "observation": "gaussian",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.6666666666666666
+    },
+    {
+      "model": "cv",
+      "observation": "lidar",
+      "n": 3,
+      "n_dangerous": 2,
+      "n_benign": 1,
+      "collision_rate": 0.0,
+      "false_brake_rate": 1.0
+    },
+    {
+      "model": "cv",
+      "observation": "short2",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "cv",
+      "observation": "short3",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "cv",
+      "observation": "truth",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_alea",
+      "observation": "gaussian",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.6666666666666666
+    },
+    {
+      "model": "ensemble_alea",
+      "observation": "lidar",
+      "n": 3,
+      "n_dangerous": 2,
+      "n_benign": 1,
+      "collision_rate": 0.0,
+      "false_brake_rate": 1.0
+    },
+    {
+      "model": "ensemble_alea",
+      "observation": "short2",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_alea",
+      "observation": "short3",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_alea",
+      "observation": "truth",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_epi",
+      "observation": "gaussian",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_epi",
+      "observation": "lidar",
+      "n": 3,
+      "n_dangerous": 2,
+      "n_benign": 1,
+      "collision_rate": 0.0,
+      "false_brake_rate": 1.0
+    },
+    {
+      "model": "ensemble_epi",
+      "observation": "short2",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_epi",
+      "observation": "short3",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_epi",
+      "observation": "truth",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_mean",
+      "observation": "gaussian",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_mean",
+      "observation": "lidar",
+      "n": 3,
+      "n_dangerous": 2,
+      "n_benign": 1,
+      "collision_rate": 0.0,
+      "false_brake_rate": 1.0
+    },
+    {
+      "model": "ensemble_mean",
+      "observation": "short2",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_mean",
+      "observation": "short3",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_mean",
+      "observation": "truth",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.46153846153846156,
+      "false_brake_rate": 0.0
+    },
+    {
+      "model": "ensemble_total",
+      "observation": "gaussian",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.6666666666666666
+    },
+    {
+      "model": "ensemble_total",
+      "observation": "lidar",
+      "n": 3,
+      "n_dangerous": 2,
+      "n_benign": 1,
+      "collision_rate": 0.0,
+      "false_brake_rate": 1.0
+    },
+    {
+      "model": "ensemble_total",
+      "observation": "short2",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_total",
+      "observation": "short3",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "ensemble_total",
+      "observation": "truth",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "single_ua",
+      "observation": "gaussian",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.3076923076923077,
+      "false_brake_rate": 0.6666666666666666
+    },
+    {
+      "model": "single_ua",
+      "observation": "lidar",
+      "n": 3,
+      "n_dangerous": 2,
+      "n_benign": 1,
+      "collision_rate": 0.0,
+      "false_brake_rate": 1.0
+    },
+    {
+      "model": "single_ua",
+      "observation": "short2",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "single_ua",
+      "observation": "short3",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    },
+    {
+      "model": "single_ua",
+      "observation": "truth",
+      "n": 16,
+      "n_dangerous": 13,
+      "n_benign": 3,
+      "collision_rate": 0.38461538461538464,
+      "false_brake_rate": 0.3333333333333333
+    }
+  ],
+  "limitations": [
+    "Finite synthetic fixture grid, 8s outcome window",
+    "OOD uncertainty rise and safety gain are empirical, not guaranteed",
+    "Diagonal local variance; cross-axis covariance not consumed by UA-TTC"
+  ]
+}
