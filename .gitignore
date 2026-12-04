@@ -1,6 +1,9 @@
 # data & generated outputs (not versioned)
 data/*
 !data/.gitkeep
+!data/plan3_run4/
+!data/plan3_run4/run4_highd_sim_womd_train.npz
+!data/plan3_run4/run4_highd_sim_womd_val.npz
 outputs/figures/*
 outputs/logs/*
 /outputs/idea2*/

@@ -19,7 +19,7 @@
 
 | 步骤 | RTX 5060 笔记本 | 学校 RTX 5090 |
 | --- | --- | --- |
-| 拉代码、找到数据、确认 CUDA | 20–40 分钟 | 还要再把 Waymo npz 和激光雷达 npz 传上集群，通常比计算本身更久 |
+| 拉代码、找到 Waymo 数据、确认 CUDA | 20–40 分钟 | 激光雷达 npz 随分支下载；还要把两个 Waymo npz 传到集群 |
 | 配平训练集 | 5–15 分钟 | 5–15 分钟 |
 | 10 个成员训练 | 2–4 小时 | 大约 40–60 分钟 |
 | 开环评测 | 20–40 分钟 | 20–40 分钟 |
@@ -30,11 +30,28 @@
 
 笔记本能连续开 4 小时以上，就用 5060。只能断断续续开，或者中途必须合盖，再改用学校 5090。合盖休眠会打断训练；脚本支持从最近一个完成的成员接着训，但不要在睡眠之后指望显存里的状态还在。
 
-## 要准备的文件
+## 需要的文件
 
-GitHub 上已有的代码，这台笔记本拉分支即可。训练用的两个大数据文件不在 Git 里。
+训练只读这四个 npz。前两个在分支 `plan3训练代码` 里，`git pull` 之后就在仓库中。后两个不在 Git 里，用这台笔记本上 PR 28 已经生成的文件。
 
-### 1. Waymo，已经应该在这台笔记本上
+| 作用 | 路径 | 大约大小 | 从哪里来 |
+| --- | --- | --- | --- |
+| 激光雷达训练集 | `data/plan3_run4/run4_highd_sim_womd_train.npz` | 74MB，154,872 窗 | 本分支已包含。highD + 仿真激光雷达 + 15 个 WOMD 分片 |
+| 激光雷达验证集 | `data/plan3_run4/run4_highd_sim_womd_val.npz` | 19MB，39,957 窗 | 本分支已包含。和训练集按场景分开 |
+| Waymo 训练集 | 本机的 `train_n1000000.npz` | 几百 MB，1,000,000 窗 | 不在 Git 里。PR 28 留在这台笔记本上 |
+| Waymo 验证集 | 本机的 `frozen_validation.npz`，或 `datasets/validation.npz` | 较小，2,218 窗 | 不在 Git 里。必须是 PR 28 那份固定验证集 |
+
+下面这些不能拿来顶替上表里的四个文件：Mac 上的原始 highD、仓库里的 12 个冻结 Waymo 切片、笔记本上的仿真器源码、37GB 的 WOMD 原始分片，以及 `data/waymo_scaling/train` 这种分片目录。
+
+拉完分支后先确认两个激光雷达文件真的在：
+
+```powershell
+Get-Item data\plan3_run4\run4_highd_sim_womd_train.npz, data\plan3_run4\run4_highd_sim_womd_val.npz | Select-Object FullName, Length
+```
+
+大小应分别在 70MB 和 15MB 以上。如果显示找不到文件，说明当前分支不是 `plan3训练代码`，或 pull 没有完成。
+
+### Waymo 两个文件在这台笔记本上的位置
 
 PR 28 训完后留下的单文件，不是 37GB 的原始 tfrecord：
 
@@ -55,25 +72,7 @@ Get-ChildItem -Recurse -Filter frozen_validation.npz -ErrorAction SilentlyContin
 Get-ChildItem -Recurse -Filter validation.npz -ErrorAction SilentlyContinue | Select-Object FullName, Length
 ```
 
-用单个 `.npz`。不要把 `data/waymo_scaling/train` 这种分片目录直接交给下面的脚本。文件应在几百 MB 这一量级；如果只有几 KB，那不是百万窗口文件。
-
-### 2. 激光雷达，要从钱北桐的 Mac 拷过来
-
-PR 29 入库的权重是用下面两个已经配好的数组训的，里面包含 highD、仿真激光雷达和 15 个 WOMD 分片。Mac 上的原始 highD、仓库里的 12 个冻结 Waymo 切片，以及笔记本上的仿真器源码，都不能代替这两个文件。
-
-从 Mac 的 `gabey/data/plan3_run4/` 拷到笔记本仓库里的同名位置：
-
-- `run4_highd_sim_womd_train.npz`，约 74MB，154,872 个窗口
-- `run4_highd_sim_womd_val.npz`，约 19MB，39,957 个窗口
-
-笔记本上的目标路径：
-
-```text
-data\plan3_run4\run4_highd_sim_womd_train.npz
-data\plan3_run4\run4_highd_sim_womd_val.npz
-```
-
-`data/` 被 git 忽略，拷贝不会进提交。网盘或 U 盘都可以，两个文件合计约 93MB。
+用单个 `.npz`。训练文件应在几百 MB 这一量级；如果只有几 KB，那不是百万窗口文件。
 
 ## 0. 在笔记本上拿到代码
 
@@ -101,7 +100,7 @@ python -c "import torch; print(torch.__version__); print(torch.cuda.is_available
 
 ## 1. 一条命令跑完
 
-把下面两个路径换成第 1 节找到的真实文件。激光雷达用默认路径时，先确认第 2 节的两个文件已经放好。
+把下面两个路径换成上一节搜到的 Waymo 文件。激光雷达使用分支里的默认路径，不要改。
 
 ```powershell
 .\experiments\run_merged_ensemble.ps1 `
@@ -193,11 +192,11 @@ bash experiments/run_merged_ensemble.sh \
   /ai/gabey/data/plan3_run4/run4_highd_sim_womd_val.npz
 ```
 
-集群环境和离线 PyTorch 沿用 `CUHKSZ_算力集群_离线配置_PyTorch.md`。先把两个 Waymo npz 和两个激光雷达 npz 传到 `/ai/gabey/data/` 下面对应的位置，再跑。不要上传 37GB 原始分片。中断后在同一目录重跑这条 bash；训练程序看到已有配置会要求 `--resume`，这时不要删 `outputs/merged_ensemble/run`，手动给 `experiments/train_deep_ensemble.py` 加上和第一次相同的参数以及 `--resume`。
+集群环境和离线 PyTorch 沿用 `CUHKSZ_算力集群_离线配置_PyTorch.md`。先 checkout 本分支，激光雷达两个 npz 会随代码下载到 `data/plan3_run4/`。再把两个 Waymo npz 传到集群，不要上传 37GB 原始分片。中断后在同一目录重跑这条 bash；训练程序看到已有配置会要求 `--resume`，这时不要删 `outputs/merged_ensemble/run`，手动给 `experiments/train_deep_ensemble.py` 加上和第一次相同的参数以及 `--resume`。
 
 ## 6. 常见卡点
 
-- `Missing dataset file`：四个路径里有一个没指对。Waymo 用第 1 节搜到的单文件，激光雷达用 Mac 拷来的 Run 4 两个 npz。
+- `Missing dataset file`：四个路径里有一个没指对。Waymo 用搜到的单文件。激光雷达应已经在 `data\plan3_run4\`，先执行上面的 `Get-Item`。
 - `Waymo train has N windows` 且 N 远小于 100000：指到了试点小文件。换 `train_n1000000.npz`。
 - `CUDA unavailable`：当前 `python` 不是 CUDA 版。加上 `-UseGpuLauncher`，或先修好 PR 28 用过的那个环境。
 - 显存不足：关掉浏览器硬件加速和别的 Python。这台模型只有约 33 万参数，batch 256 在 5060 上应该放得下。不要把 batch 改成别的数，否则续训配置对不上。
