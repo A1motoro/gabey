@@ -116,6 +116,16 @@ predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz
 训练与接口见 [执行文档](docs/idea2_deep_ensemble.md)，结果、原始证据位置与限制见
 [正式验证报告](docs/idea2_validation.md)。
 
+### 合并训练：Waymo 百万窗口 + 激光雷达 + 十成员集成
+
+把 PR 28 的干净 Waymo 窗口和 PR 29 的激光雷达窗口配成各半的训练集，再用 PR 27 的十成员协议重训。产物是一份新的集成权重，不替换 `deep_ensemble_h256.npz` 或默认单网络。黄子昱的 Windows RTX 5060 上按 [训练指南](docs/plan3_merged_ensemble_guide.md) 操作。学校 GPU 上可在仓库根目录执行：
+
+```bash
+bash experiments/run_merged_ensemble.sh /path/train_n1000000.npz /path/val_fixed.npz
+```
+
+开环结果写到 `outputs/merged_ensemble/open_loop.json`。闭环误刹仍用 `experiments/exp10_lidar_robust_nn.py --ensemble-weights` 看 `merged_k00` 和 `merged_k10`。
+
 ### 可选扩展：2D 激光雷达感知
 
 ```powershell

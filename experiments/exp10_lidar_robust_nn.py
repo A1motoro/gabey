@@ -37,7 +37,7 @@ from pbs.data.scenarios import make_scenario
 from pbs.data.womd import load_clip
 from pbs.eval.rear_end import FollowerConfig, simulate_following_vehicle
 from pbs.perception import Lidar2DSensor, PerceptionPipeline
-from pbs.prediction import ConstantVelocityPredictor, NeuralPredictor
+from pbs.prediction import ConstantVelocityPredictor, EnsemblePredictor, NeuralPredictor
 from pbs.risk.assessors import PredictiveAssessor
 from pbs.sim.policy import StagedBrakingPolicy, is_braking_action
 from pbs.sim.simulator import run_sim
@@ -47,13 +47,15 @@ DEFAULT_OUT_DIR = ROOT / "outputs/logs/lidar_robust_nn"
 DEFAULT_FOLLOWER = FollowerConfig(init_rear_gap=9.5, reaction_time=1.1)
 
 
-def _make_variants(lidar_weights: Path) -> dict[str, PredictiveAssessor]:
+def _make_variants(
+    lidar_weights: Path, ensemble_weights: Path | None = None
+) -> dict[str, PredictiveAssessor]:
     if not lidar_weights.is_file():
         raise FileNotFoundError(
             f"LiDAR-robust weights not found: {lidar_weights}. "
             "Run `python experiments/train_lidar_neural.py` first."
         )
-    return {
+    variants = {
         "cv": PredictiveAssessor(ConstantVelocityPredictor(), name="cv"),
         "nn_clean": PredictiveAssessor(
             NeuralPredictor(use_lane=True, name="nn_clean"),
@@ -81,6 +83,16 @@ def _make_variants(lidar_weights: Path) -> dict[str, PredictiveAssessor]:
             name="nn_lidar_ua10",
         ),
     }
+    if ensemble_weights is not None:
+        if not ensemble_weights.is_file():
+            raise FileNotFoundError(f"Merged ensemble weights not found: {ensemble_weights}")
+        for scale, name in ((0.0, "merged_k00"), (1.0, "merged_k10")):
+            variants[name] = PredictiveAssessor(
+                EnsemblePredictor(ensemble_weights, use_lane=True, name=name),
+                uncertainty_scale=scale,
+                name=name,
+            )
+    return variants
 
 
 def _eval_one_run(
@@ -173,6 +185,12 @@ def _stress_suite(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lidar-weights", type=Path, default=DEFAULT_LIDAR_WEIGHTS)
+    parser.add_argument(
+        "--ensemble-weights",
+        type=Path,
+        default=None,
+        help="Optional merged ensemble; adds merged_k00 and merged_k10 variants",
+    )
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument(
         "--n-stress", type=int, default=20, help="Held-out scenarios per stress family"
@@ -185,7 +203,7 @@ def main() -> None:
     args = parser.parse_args()
 
     n_stress = 6 if args.quick else args.n_stress
-    variants = _make_variants(args.lidar_weights)
+    variants = _make_variants(args.lidar_weights, args.ensemble_weights)
 
     # Suite A: canonical cases
     canon_rows = []
