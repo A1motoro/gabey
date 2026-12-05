@@ -111,3 +111,12 @@ L2 二值急刹 vs L3 三级温和预制动 StagedBrakingPolicy (主线控制: p
 | **新增/配合场景** | 1. 现有标准网格 + Waymo 场景（测点云稀疏与滤波滞后）<br>2. 新增双车场景：`邻道遮挡切入`（测晚刹）与`邻道直行半遮挡`（测框内漂幽灵误刹） | 直接复用现有 `cut_in` / `lead_brake` 闭环仿真产出的 `SimLog`，扫描后车初始车距与反应时间 |
 | **外部依赖与环境风险** | **零外部依赖**（纯 NumPy + SciPy/内置匹配，课程标准环境一键运行） | **零外部依赖**（纯 NumPy 后处理脚本，不动仿真器一行底层代码） |
 | **对现有测试的影响** | `run_sim` 默认 `perception_model=None`，现有 400+ 测试 **100% 零回归** | 独立消费 `SimLog`，对 `src/pbs/` 核心契约 **零侵入** |
+
+## 2026-12-01 追加状态与后续方案
+
+上述两项选定加码已经分别随 #24（LiDAR）与 #23（防后车追尾）落地；实际收益及限制
+以 [LiDAR 验证](lidar_review_validation.md)和 [防追尾报告](rear_end_validation.md)为准，
+本文件保留原方案及团队选择依据。
+后续 GPU 数据规模化、Idea2 集成和感知鲁棒训练方案单列于
+[GPU 深化方案](gpu_extension_ideas.md)。Idea2 的本次交付与验证见
+[执行文档](idea2_deep_ensemble.md)和 [验证报告](idea2_validation.md)，不替换本文件的原方案。

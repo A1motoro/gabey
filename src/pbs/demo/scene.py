@@ -111,7 +111,10 @@ def _schematic_lanes(scenario: Scenario, duration: float) -> list[np.ndarray]:
 
 PERCEPTION_CASES = {
     "occluded_cut_in": ("LiDAR · Occluded cut-in", occluded_cut_in),
-    "adjacent_partial_occlusion": ("LiDAR · Partially occluded adjacent vehicle", adjacent_partial_occlusion),
+    "adjacent_partial_occlusion": (
+        "LiDAR · Partially occluded adjacent vehicle",
+        adjacent_partial_occlusion,
+    ),
 }
 
 

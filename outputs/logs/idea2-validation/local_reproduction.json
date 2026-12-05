@@ -1,0 +1,27 @@
+{
+  "verified": true,
+  "local_complete": true,
+  "smoke_only": false,
+  "closed_loop_runs": 402,
+  "waymo_slices": 30,
+  "categorical_outcomes_and_decisions_identical": true,
+  "csv_numeric_max_absolute_differences": {
+    "validation.csv": 1.7835392718268395e-08,
+    "individual_members.csv": 4.6631585259859776e-08,
+    "ood_histories.csv": 1.3946184725388555e-06,
+    "closed_loop.csv": 6.217248937900877e-15,
+    "closed_loop_rates.csv": 0.0,
+    "decision_timelines.csv": 2.5021802946501026e-05,
+    "uncertainty_telemetry.csv": 1.6743201536328911e-06,
+    "waymo_transfer.csv": 1.1518133080645754e-06,
+    "normal_cut_in_lidar_tracks.csv": 0.0,
+    "occluded_cut_in_lidar_tracks.csv": 0.0,
+    "adjacent_partial_occlusion_lidar_tracks.csv": 0.0
+  },
+  "local_latency": {
+    "mean_ms": 1.5810066,
+    "p50_ms": 1.52285,
+    "p95_ms": 1.94485,
+    "iters": 500
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "verified": true,
+  "scope": "bundled_weights_and_compact_evidence",
+  "model_sha256": "f8f4a8b52084fb1a5c3e3f28eb05b9cb12cd57ea620d1311dc246474a4602056",
+  "members": 10,
+  "original_member_array_hashes_checked": 10,
+  "closed_loop_runs": 402,
+  "waymo_slices": 30,
+  "not_rechecked": [
+    "training execution",
+    "full validation.npz",
+    "32160 decision timeline rows"
+  ]
+}

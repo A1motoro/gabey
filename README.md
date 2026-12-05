@@ -89,6 +89,33 @@ python experiments/exp01_predictor_ade.py --include-lr
 L3 的五模型同切片结果输出至 `outputs/figures/l3-predictors/`；原 exp01 默认四模型入口保留。
 验证与模型限制见 [docs/l3-validation.md](docs/l3-validation.md)。
 
+### 已完成扩展：真实 Waymo 百万窗口训练
+
+固定 h256 网络完成 1,000/10,000/100,000/1,000,000 窗口、三个种子的 12 次训练及闭环评估。
+百万规模 ADE4 为 1.181m，校准仍偏保守，默认模型保持原值。已提交可显式加载的轻量
+NumPy 权重与曲线/CSV 证据，使用模型无需学校 GPU 或重新训练。
+模型加载方法、数据来源、结果与限制见 [百万窗口实验报告](docs/waymo_scaling_million_results.md)。
+
+### P 的 Idea2：深度集成与双源不确定性
+
+十个固定 h256 成员已完成 RTX 5090 正式训练，纯 NumPy 集成输出偶然、认知及总标准差，
+保持现有预测、风险和仿真接口。显式加载独立权重：
+
+```python
+from pbs.prediction import EnsemblePredictor
+predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz")
+```
+
+干净克隆可用 `python scripts/verify_idea2.py --compact` 校验入库权重、原成员数组指纹
+和精简证据；`tests/test_ensemble_artifact.py` 直接加载真实入库模型作分解回归。
+该独立权重约 12.15MB，会随安装包提供，无需下载完整训练结果 ZIP 即可推理。
+
+402 次闭环与 30 个冻结 Waymo 切片已完成，并在本机完整复跑；613 passed / 1 skipped。
+相对本次首成员，2s/4s ADE 改善 4.6%/3.6%，但不确定性偏保守、未证明更优的单成员 UA
+安全表现，LiDAR 半遮挡误刹仍存在。服务器/本机完整预测平均 0.842/1.581ms，未达 0.5ms 目标。
+训练与接口见 [执行文档](docs/idea2_deep_ensemble.md)，结果、原始证据位置与限制见
+[正式验证报告](docs/idea2_validation.md)。
+
 ### 可选扩展：2D 激光雷达感知
 
 ```powershell

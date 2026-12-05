@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-04",
+  "base_head": "a78f2d782508348b64139cc32226ae0a42343319",
+  "command": "python -m pytest -q -rs --junitxml=outputs/logs/pr28_review_pytest.xml",
+  "pythonpath": "src plus existing project CUDA site-packages",
+  "platform": "Windows-10-10.0.26200-SP0",
+  "python": "3.11.3",
+  "versions": {
+    "numpy": "2.4.6",
+    "pandas": "3.0.6",
+    "pytest": "9.1.1",
+    "torch": "2.11.0+cu128",
+    "protobuf": "5.29.6",
+    "google-crc32c": "1.9.0"
+  },
+  "passed": 625,
+  "skipped": 2,
+  "failures": 0,
+  "errors": 0,
+  "elapsed_s": 86.371,
+  "skip_reasons": [
+    {
+      "test": "tests.test_data::test_load_toy_excludes_ego_and_uses_the_file_stem_as_id",
+      "reason": "Optional course toy CSVs absent; copy them to data/sample_trajectories/"
+    },
+    {
+      "test": "tests.test_data::test_load_toy_ego_returns_the_ego_clip",
+      "reason": "Optional course toy CSVs absent; copy them to data/sample_trajectories/"
+    }
+  ],
+  "sha256": {
+    "waymo/womd_dl.py": "28518fe8066134f542815c74dc808eb83ef6e962630257794dae8fc8afb9a3be",
+    "tests/test_waymo_downloader.py": "43091d4eb86cd3552a6d2110aae47e6e48c58b069a790504499c0e70c1ab153c",
+    ".github/workflows/tests.yml": "92fe9399bda7f942e7aad927ccbbabaece2cc3682a4e31bd19bde7789b3f314e"
+  },
+  "historical_results": {
+    "experiment_completion": "614 passed",
+    "published_pr_worktree": "619 passed, 2 skipped"
+  },
+  "scope": "Full tests including CPU training/resume and frozen model evidence; no full WOMD extraction, million-window retraining or closed-loop matrix rerun."
+}
