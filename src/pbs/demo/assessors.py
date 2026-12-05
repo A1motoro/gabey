@@ -11,15 +11,75 @@ from typing import Protocol
 
 import numpy as np
 
-from pbs.prediction.constant import ConstantVelocityPredictor
-from pbs.risk.assessors import PredictiveAssessor, ReactiveAssessor, RiskAssessor
+from pbs.demo.model import lidar_weights, waymo_weights
+from pbs.prediction.neural import NeuralPredictor
+from pbs.risk.assessors import PredictiveAssessor, RiskAssessor, uncertainty_padding
+from pbs.risk.ttc import forecast_headings
+from pbs.systems import SYSTEMS
+
+_NEURAL_SYSTEMS = {
+    "nn_traj": lambda: PredictiveAssessor(NeuralPredictor(use_lane=False), name="nn_traj"),
+    "nn": lambda: PredictiveAssessor(NeuralPredictor(use_lane=True), name="nn"),
+    "nn_ua": lambda: PredictiveAssessor(
+        NeuralPredictor(use_lane=True), uncertainty_scale=1.0, name="nn_ua"
+    ),
+}
 
 
-class RecordedCV(ConstantVelocityPredictor):
+def _waymo_systems():
+    """The recorded 1M-window Waymo checkpoint; offered only when its weights exist."""
+    path = waymo_weights()
+    if path is None:
+        return {}
+
+    def predictor():
+        return NeuralPredictor(weights_path=path, use_lane=True, name="nn_waymo")
+
+    return {
+        "nn_waymo": lambda: PredictiveAssessor(predictor(), name="nn_waymo"),
+        "nn_waymo_ua": lambda: PredictiveAssessor(
+            predictor(), uncertainty_scale=1.0, name="nn_waymo_ua"
+        ),
+    }
+
+
+def _lidar_systems():
+    """Plan 3 final checkpoint: trained on LiDAR tracks (highD + simulator + WOMD)."""
+    path = lidar_weights()
+    if path is None:
+        return {}
+
+    def predictor():
+        return NeuralPredictor(weights_path=path, use_lane=True, name="nn_lidar")
+
+    return {
+        "nn_lidar": lambda: PredictiveAssessor(predictor(), name="nn_lidar"),
+        # k = 0.5 is the operating point selected in docs/plan3_lidar_nn_validation.md.
+        "nn_lidar_ua": lambda: PredictiveAssessor(
+            predictor(), uncertainty_scale=0.5, name="nn_lidar_ua"
+        ),
+    }
+
+
+def demo_system_factories():
+    factories = SYSTEMS.copy()
+    for name, factory in {**_NEURAL_SYSTEMS, **_waymo_systems(), **_lidar_systems()}.items():
+        factories.setdefault(name, factory)
+    return factories
+
+
+class RecordedPredictor:
+    """Delegate the assessor's single inference and retain the returned forecast."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
     def predict(self, history, horizon, dt):
-        forecast = super().predict(history, horizon, dt)
-        self.latest = forecast.copy()
-        return forecast
+        self.latest = self.inner.predict(history, horizon, dt)
+        return self.latest
 
 
 class RecordingAssessor(RiskAssessor):
@@ -35,6 +95,33 @@ class RecordingAssessor(RiskAssessor):
 
     def assess(self, ctx, history):
         estimate = self.inner.assess(ctx, history)
+        std = getattr(self.predictor, "latest_std", None)
+        if std is not None:
+            std = np.asarray(std, dtype=float)
+            if (
+                std.shape != self.predictor.latest.shape
+                or not np.isfinite(std).all()
+                or np.any(std < 0)
+            ):
+                raise ValueError("Forecast standard deviations must be finite nonnegative (H, 2).")
+        boxes = []
+        scale = getattr(self.inner, "uncertainty_scale", 0.0)
+        if std is not None and scale > 0 and history.agent_type == "vehicle" and ctx.r_safe is None:
+            points = self.predictor.latest
+            origin = [history.x[-1], history.y[-1]]
+            headings = forecast_headings(points, origin, history.heading[-1])
+            # Demo scenes sample at 10 Hz. Show the discrete TTC footprints at whole seconds.
+            stride = round(1 / ctx.dt)
+            for i in range(stride - 1, len(points), stride):
+                length_pad, width_pad = uncertainty_padding(std[i], scale)
+                boxes.append(
+                    {
+                        "step": i + 1,
+                        "heading": float(headings[i]),
+                        "length": float(ctx.vehicle_length + length_pad),
+                        "width": float(ctx.vehicle_width + width_pad),
+                    }
+                )
         self.frames.append(
             {
                 "t": float(ctx.t_now),
@@ -43,8 +130,11 @@ class RecordingAssessor(RiskAssessor):
                     "t": history.t.tolist(),
                     "x": history.x.tolist(),
                     "y": history.y.tolist(),
+                    "heading_last": float(history.heading[-1]),
                 },
                 "predicted": self.predictor.latest.tolist() if self.predictor else [],
+                "predicted_std": std.tolist() if std is not None else None,
+                "forecast_boxes": boxes,
                 "considered": bool(estimate.considered),
                 "ttc": float(estimate.ttc) if np.isfinite(estimate.ttc) else None,
                 "ego_heading": float(ctx.ego_heading),
@@ -65,12 +155,29 @@ class AssessorBundle:
 
 
 def make_demo_assessor(name: str) -> AssessorBundle:
-    if name == "reactive":
-        return AssessorBundle(ReactiveAssessor(), "Reactive")
-    if name == "cv":
-        predictor = RecordedCV()
-        return AssessorBundle(PredictiveAssessor(predictor), "Predictive · CV", predictor)
-    raise ValueError(f"Unknown demo system: {name}")
+    factory = demo_system_factories().get(name)
+    if factory is None:
+        raise ValueError(f"Unknown demo system: {name}")
+    assessor = factory()
+    predictor = getattr(assessor, "predictor", None)
+    if predictor is not None:
+        assessor.predictor = predictor = RecordedPredictor(predictor)
+    return AssessorBundle(assessor, system_label(name), predictor)
+
+
+def system_label(name):
+    return {
+        "reactive": "Reactive",
+        "cv": "Predictive · CV",
+        "oracle": "Oracle",
+        "nn_traj": "NN-Traj",
+        "nn": "NN-Lane",
+        "nn_ua": "NN-UA",
+        "nn_waymo": "NN-Waymo",
+        "nn_waymo_ua": "NN-Waymo-UA",
+        "nn_lidar": "NN-LiDAR",
+        "nn_lidar_ua": "NN-LiDAR-UA",
+    }.get(name, name.upper())
 
 
 AssessorFactory = Callable[[str], AssessorBundle]

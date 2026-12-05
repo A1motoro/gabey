@@ -160,15 +160,24 @@ data/             不入库（见「数据说明」）
 
 数据流：`M1 scenario → M2 prediction → risk (TTC) → M3 sim/decision → M4 evaluation`
 
+## 实验中心与答辩展示
+
+```bash
+python examples/cut_in_demo.py --portal
+```
+
+在本地浏览器统一访问实验图表、CSV、典型案例和答辩模式。详情实时运行并在失败时回退到已验证结果。
+投屏方式、数据来源和复现说明见 [实验中心使用说明](docs/experiment-portal.md)。
+
 ## 2.5D Cut-in 演示
 
 ```bash
 python examples/cut_in_demo.py
 ```
 
-在本地浏览器同步对比 Reactive 与 Predictive · CV，支持播放、逐帧、参数调整及结果摘要。
-原版入口 `/`；投屏增强版 `/presentation` 增加车间虚线/TTC、关键事件跳转和自动暂停。
-无需真实数据或前端构建工具。运行、测试、演示步骤以及真实数据/噪声扩展接口见
+在 `/presentation` 选择合成切入或三个内置 Waymo 片段，左右分别选择 Reactive、CV、CA、CTRV、LR 或 Oracle。
+浏览器默认使用 L3 分级制动和 2.0 m 车宽，可切换到 L2 或添加观测噪声。首刹与碰撞支持一键跳转。
+分析页 `/` 使用同一套仿真结果。启动时无需原始 Waymo 分片、GPU 或前端构建工具。详见
 [Demo 使用说明](docs/cut_in_demo.md)。
 
 ## 核心概念
