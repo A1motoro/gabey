@@ -41,6 +41,38 @@ Windows PowerShell
 
 两个入口依次准备采样数据、训练、跑开环与 exp10 闭环，再运行验收脚本。每个阶段输出单独存放。当训练中断后使用相同参数和输出目录重跑。程序校验输入和上次配置，跳过已有且哈希一致的成员。调整配比或训练参数时使用新输出目录。需要分开跑时可用 `MERGED_SKIP_CLOSED_LOOP=1` 或 `-SkipClosedLoop` 先做训练与开环。
 
+## 复现交付的 75/25 版本
+
+先以 60/40 命令生成十个成员检查点。可以加 `MERGED_SKIP_CLOSED_LOOP=1` 直接进入微调。第二阶段从每个对应的成员继续，采用新的 AdamW 优化器、3 轮 Smooth L1 和 7 轮高斯 NLL。批大小为 256，按张量索引组批。初始化文件哈希随训练配置保存，续训要使用同一组初始化权重。
+
+```bash
+out=outputs/merged_ensemble_waymo75
+waymo_val=data/plan3_waymo_handoff/frozen_validation.npz
+lidar_val=data/plan3_run4/run4_highd_sim_womd_val.npz
+
+python experiments/build_merged_dataset.py \
+  --waymo-train data/plan3_waymo_handoff/waymo_train_scene_safe.npz \
+  --waymo-val "$waymo_val" \
+  --lidar-train data/plan3_run4/run4_highd_sim_womd_train.npz \
+  --lidar-val "$lidar_val" --waymo-train-count 464616 --out "$out/data"
+
+python experiments/train_deep_ensemble.py \
+  --train-npz "$out/data/train.npz" --val-npz "$out/data/val.npz" \
+  --init-members outputs/merged_ensemble_waymo60/run/members \
+  --members 10 --epochs-warmup 3 --epochs-nll 7 --lr 0.0002 --device cuda --out "$out/run"
+
+python experiments/eval_merged_open_loop.py \
+  --weights "$out/run/deep_ensemble_h256.npz" \
+  --waymo-val "$waymo_val" --lidar-val "$lidar_val" --out "$out/open_loop.json"
+python experiments/exp10_lidar_robust_nn.py \
+  --ensemble-weights "$out/run/deep_ensemble_h256.npz" --workers 8 --out-dir "$out/exp10"
+python experiments/check_merged_acceptance.py \
+  --open-loop "$out/open_loop.json" --closed-loop "$out/exp10/exp10_summary.json" \
+  --out "$out/acceptance.json"
+```
+
+微调中断后在原训练命令末尾加 `--resume`，复用已经生成的训练池和初始化权重。实际对照数据和交付路径见 [验证报告](plan3_merged_ensemble_validation.md)。
+
 ## 验收条件
 
 `acceptance.json` 汇总固定十成员、开环报告和闭环报告。命令在任一门槛失败时返回非零退出状态。

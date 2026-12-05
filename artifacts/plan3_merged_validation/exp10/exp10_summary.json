@@ -1,0 +1,294 @@
+{
+  "lidar_weights": "/ai/gabey-plan3-finetune-91ee0ae/src/pbs/prediction/weights/waymo_nn_lidar.npz",
+  "ensemble_weights": "outputs/merged_ensemble_waymo75/run/deep_ensemble_h256.npz",
+  "weights_sha256": "701601452a0de50a62d9972e89243301c87327f2ff939aa7ceaaac090d72aa3b",
+  "merged_uncertainty": {
+    "merged_k00": {
+      "component": "total",
+      "scale": 0.0
+    },
+    "merged_k10": {
+      "component": "epistemic",
+      "scale": 1.0
+    },
+    "merged_total_k10": {
+      "component": "total",
+      "scale": 1.0
+    }
+  },
+  "n_stress_per_family": 20,
+  "beams": 720,
+  "range_noise": 0.02,
+  "stress_summary": [
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "cv",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.15,
+      "rear_collision_rate": 0.6,
+      "safe_both_rate": 0.4,
+      "mean_brake_steps": 33.7
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "merged_k00",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.6,
+      "safe_both_rate": 0.4,
+      "mean_brake_steps": 38.5
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "merged_k10",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.6,
+      "safe_both_rate": 0.4,
+      "mean_brake_steps": 37.85
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "merged_total_k10",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.75,
+      "safe_both_rate": 0.25,
+      "mean_brake_steps": 37.55
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "nn_clean",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.65,
+      "safe_both_rate": 0.35,
+      "mean_brake_steps": 39.5
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "nn_clean_ua",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.65,
+      "safe_both_rate": 0.35,
+      "mean_brake_steps": 39.15
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "nn_lidar",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.6,
+      "safe_both_rate": 0.4,
+      "mean_brake_steps": 38.25
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "nn_lidar_ua05",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.55,
+      "safe_both_rate": 0.45,
+      "mean_brake_steps": 39.1
+    },
+    {
+      "family": "stress_noisy_lead_brake",
+      "variant": "nn_lidar_ua10",
+      "n": 20,
+      "phantom_or_brake_rate": 1.0,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.6,
+      "safe_both_rate": 0.4,
+      "mean_brake_steps": 38.95
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "cv",
+      "n": 20,
+      "phantom_or_brake_rate": 0.75,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.3,
+      "safe_both_rate": 0.7,
+      "mean_brake_steps": 12.0
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "merged_k00",
+      "n": 20,
+      "phantom_or_brake_rate": 0.7,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.25,
+      "safe_both_rate": 0.75,
+      "mean_brake_steps": 12.1
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "merged_k10",
+      "n": 20,
+      "phantom_or_brake_rate": 0.7,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.25,
+      "safe_both_rate": 0.75,
+      "mean_brake_steps": 12.6
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "merged_total_k10",
+      "n": 20,
+      "phantom_or_brake_rate": 0.85,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.05,
+      "safe_both_rate": 0.95,
+      "mean_brake_steps": 22.8
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "nn_clean",
+      "n": 20,
+      "phantom_or_brake_rate": 0.75,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.3,
+      "safe_both_rate": 0.7,
+      "mean_brake_steps": 17.85
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "nn_clean_ua",
+      "n": 20,
+      "phantom_or_brake_rate": 0.85,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.15,
+      "safe_both_rate": 0.85,
+      "mean_brake_steps": 23.0
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "nn_lidar",
+      "n": 20,
+      "phantom_or_brake_rate": 0.75,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.25,
+      "safe_both_rate": 0.75,
+      "mean_brake_steps": 15.95
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "nn_lidar_ua05",
+      "n": 20,
+      "phantom_or_brake_rate": 0.9,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.05,
+      "safe_both_rate": 0.95,
+      "mean_brake_steps": 23.55
+    },
+    {
+      "family": "stress_occluded_cut_in",
+      "variant": "nn_lidar_ua10",
+      "n": 20,
+      "phantom_or_brake_rate": 0.9,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.05,
+      "safe_both_rate": 0.95,
+      "mean_brake_steps": 23.85
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "cv",
+      "n": 20,
+      "phantom_or_brake_rate": 0.8,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.1,
+      "safe_both_rate": 0.9,
+      "mean_brake_steps": 9.95
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "merged_k00",
+      "n": 20,
+      "phantom_or_brake_rate": 0.55,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.2,
+      "safe_both_rate": 0.8,
+      "mean_brake_steps": 5.65
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "merged_k10",
+      "n": 20,
+      "phantom_or_brake_rate": 0.55,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.2,
+      "safe_both_rate": 0.8,
+      "mean_brake_steps": 5.95
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "merged_total_k10",
+      "n": 20,
+      "phantom_or_brake_rate": 0.7,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.1,
+      "safe_both_rate": 0.9,
+      "mean_brake_steps": 13.8
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "nn_clean",
+      "n": 20,
+      "phantom_or_brake_rate": 0.9,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.1,
+      "safe_both_rate": 0.9,
+      "mean_brake_steps": 11.05
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "nn_clean_ua",
+      "n": 20,
+      "phantom_or_brake_rate": 0.95,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.2,
+      "safe_both_rate": 0.8,
+      "mean_brake_steps": 27.8
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "nn_lidar",
+      "n": 20,
+      "phantom_or_brake_rate": 0.55,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.2,
+      "safe_both_rate": 0.8,
+      "mean_brake_steps": 6.15
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "nn_lidar_ua05",
+      "n": 20,
+      "phantom_or_brake_rate": 0.65,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.15,
+      "safe_both_rate": 0.85,
+      "mean_brake_steps": 10.7
+    },
+    {
+      "family": "stress_partial_occlusion",
+      "variant": "nn_lidar_ua10",
+      "n": 20,
+      "phantom_or_brake_rate": 0.8,
+      "front_collision_rate": 0.0,
+      "rear_collision_rate": 0.05,
+      "safe_both_rate": 0.95,
+      "mean_brake_steps": 18.0
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "weights_sha256": "910e5648234eeb8b41f4ddf402f97aa36c2f605fa3f096739a4fcfdb29b29ac1",
+  "waymo_ade_4s": 1.2634139866537086,
+  "waymo_ade_4s_limit": 1.23459,
+  "maximum_identity_gap": 1.7763568394002505e-15,
+  "closed_loop": {
+    "merged_k00": {
+      "phantom_brake_rate": 0.55,
+      "front_collision_rates": {
+        "stress_partial_occlusion": 0.0,
+        "stress_occluded_cut_in": 0.0,
+        "stress_noisy_lead_brake": 0.0
+      }
+    },
+    "merged_k10": {
+      "phantom_brake_rate": 0.55,
+      "front_collision_rates": {
+        "stress_partial_occlusion": 0.0,
+        "stress_occluded_cut_in": 0.0,
+        "stress_noisy_lead_brake": 0.0
+      }
+    }
+  },
+  "gates": {
+    "ten_members": true,
+    "waymo_ade4": false,
+    "variance_identity": true,
+    "merged_k00_phantom_braking": true,
+    "merged_k00_front_collision": true,
+    "merged_k10_phantom_braking": true,
+    "merged_k10_front_collision": true
+  },
+  "accepted": false
+}

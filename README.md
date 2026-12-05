@@ -126,7 +126,7 @@ predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz
 
 ### 合并训练：Waymo 百万窗口 + 激光雷达 + 十成员集成
 
-使用场景隔离后的 Waymo 窗口与 Run 4 LiDAR 窗口，按 PR 27 的十成员协议联合训练。训练入口支持调整 Waymo 窗口数，通过 `acceptance.json` 汇总固定开环验证与 exp10 闭环门槛。运行、续训和各不确定性变体的定义见 [训练与验收指南](docs/plan3_merged_ensemble_guide.md)。
+用场景隔离的 Waymo 与 Run 4 LiDAR 窗口训练十成员集成。75/25 微调版在学校 RTX 5090 通过验收。Waymo 4 秒 ADE 为 1.2194 m，均值版和成员分歧版的半遮挡误刹率各为 55%，三类压力场景的前向碰撞均为 0。权重加载、复现和原始证据见 [Plan 3 验证报告](docs/plan3_merged_ensemble_validation.md) 和 [训练与验收指南](docs/plan3_merged_ensemble_guide.md)。
 
 ### 可选扩展：2D 激光雷达感知
 

@@ -1,0 +1,30 @@
+{
+  "members": 10,
+  "seed": 20261201,
+  "device": "cuda",
+  "epochs_warmup": 3,
+  "epochs_nll": 7,
+  "batch_size": 256,
+  "data_source": "explicit_npz_external_split",
+  "train_sha256": "91be5cb18f103c7055512c2bee1fd2c5b67733f47e9a21af205a1d19b320e0b5",
+  "val_sha256": "71831ccf833c43ff48a73ed34d28e595ab6036c510a51bd21c44768533387f27",
+  "n_train": 619488,
+  "n_val": 4436,
+  "architecture": "PhysicsAnchoredResMLP(D=80,h256,blocks=2,H=40,dt=0.1)",
+  "torch": "2.8.0+cu128",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "lr": 0.0002,
+  "initial_member_sha256": [
+    "8caa3d1f570496e174ffa886ef9049d4db9021342ec6bc8b47aa67721c04e476",
+    "59b5bdb935cf51c079b6b8a1f268a8f5f9c7efa6486015f254fe7da96d368f21",
+    "d7c2fb8dd1c2d5646a95862c46e25add9f743b235e0ed38b652e7874cfb98d26",
+    "665a752e91be84aded1431723613189d956ff1cd75d98522ed7ea8bfc8cf5c43",
+    "5ca6a2468a90d4f3e3027d0a5cd81f6e745623a73baa45d118dad90453bbd757",
+    "fe772efc90cb559b8c7d1bce4844355ef031c36fbb4b53126cd95c119eeac7dc",
+    "eacdf9f909f4f1687e4f8a901f5c181364b25ffcd57609f6f44a85be7f37590a",
+    "abb0a86b6de0f9ea6de8cc82a4bbc085ac5bfb00d3dc12e1a86d150ea852e90c",
+    "7754299140b5abe859096541f2c9f7f3f5f06339a3db54199a8ced6429a316d9",
+    "842b080949d2969bf61eb16fa817cc6a3240c04d366dd4b72673a525484e7adb"
+  ],
+  "batching": "indexed"
+}
