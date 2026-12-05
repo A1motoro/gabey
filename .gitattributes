@@ -5,6 +5,7 @@ artifacts/waymo_scaling_million/*.csv text eol=lf
 artifacts/waymo_scaling_million/*.md text eol=lf
 
 data/plan3_run4/*.npz -text
+experiments/run_merged_ensemble.sh text eol=lf
 
 # Incremental extraction receipts fingerprint this source file.
 scripts/extract_waymo_npz.py text eol=lf

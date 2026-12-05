@@ -17,6 +17,7 @@ if str(ROOT / "experiments") not in sys.path:
     sys.path.insert(0, str(ROOT / "experiments"))
 
 import build_merged_dataset as merged
+from check_merged_acceptance import HANDOFF_MANIFEST, STRESS_FAMILIES, check
 
 
 def _windows(n: int, marker: float) -> dict[str, np.ndarray]:
@@ -53,6 +54,24 @@ def test_build_merged_datasets_balances_train_and_val_separately():
     assert len(built["train"]["future_xy"]) == 8
     assert len(built["val"]["future_xy"]) == 10
     assert int(np.sum(built["val"]["lane_ctx"][:, 0] == 1.0)) == 5
+
+
+def test_explicit_training_mix_keeps_all_lidar_and_the_same_validation_pool():
+    waymo_train, lidar_train = _windows(11, 1.0), _windows(5, 2.0)
+    waymo_train["lane_ctx"][:, 1] = np.arange(11)
+    lidar_train["lane_ctx"][:, 1] = np.arange(5)
+    pools = (waymo_train, _windows(5, 1.0), lidar_train, _windows(8, 2.0))
+    balanced = merged.build_merged_datasets(*pools, seed=7)
+    mixed = merged.build_merged_datasets(*pools, seed=7, waymo_train_count=8)
+    assert mixed["sampled_waymo_train"] == 8
+    assert mixed["sampled_lidar_train"] == 5
+    rows = mixed["train"]["lane_ctx"]
+    assert len(np.unique(rows[rows[:, 0] == 1, 1])) == 8
+    np.testing.assert_array_equal(np.sort(rows[rows[:, 0] == 2, 1]), np.arange(5))
+    for key in merged.KEYS:
+        np.testing.assert_array_equal(mixed["val"][key], balanced["val"][key])
+    with pytest.raises(ValueError, match="requested 12 windows"):
+        merged.build_merged_datasets(*pools, seed=7, waymo_train_count=12)
 
 
 def _write_npz(path: Path, n: int, marker: float) -> None:
@@ -110,6 +129,15 @@ def test_cli_rejects_small_waymo_and_allow_small_writes_contract(tmp_path: Path)
     assert loaded["lane_ctx"].shape == (8, 20)
     assert loaded["future_xy"].shape == (8, 40, 2)
 
+    original_manifest = (out / "manifest.json").read_bytes()
+    reused = subprocess.run([*base, "--reuse"], capture_output=True, text=True, timeout=60)
+    assert reused.returncode == 0, reused.stderr
+    _write_npz(waymo_val, 3, 3.0)
+    rejected = subprocess.run([*base, "--reuse"], capture_output=True, text=True, timeout=60)
+    assert rejected.returncode != 0
+    assert "input hashes differ" in rejected.stderr
+    assert (out / "manifest.json").read_bytes() == original_manifest
+
 
 def test_exp10_keeps_baseline_variants_and_rejects_a_missing_ensemble():
     sys.path.insert(0, str(ROOT / "experiments"))
@@ -129,6 +157,14 @@ def test_exp10_keeps_baseline_variants_and_rejects_a_missing_ensemble():
     with pytest.raises(FileNotFoundError, match="Merged ensemble"):
         exp10._make_variants(lidar, ROOT / "missing_ensemble.npz")
 
+    ensemble = lidar.with_name("deep_ensemble_h256.npz")
+    variants = exp10._make_variants(lidar, ensemble, merged_only=True)
+    assert variants["merged_k00"].uncertainty_scale == 0
+    assert variants["merged_k10"].uncertainty_scale == 1
+    assert variants["merged_k10"].uncertainty_component == "epistemic"
+    assert variants["merged_total_k10"].uncertainty_scale == 1
+    assert variants["merged_total_k10"].uncertainty_component == "total"
+
 
 def test_open_loop_metrics_are_zero_when_prediction_matches_future():
     sys.path.insert(0, str(ROOT / "experiments"))
@@ -141,3 +177,54 @@ def test_open_loop_metrics_are_zero_when_prediction_matches_future():
     assert metrics["ade_4s"] == 0.0
     assert metrics["n"] == 2
     assert ev.WAYMO_ADE4_LIMIT == pytest.approx(1.1758 * 1.05)
+
+
+def test_acceptance_checks_fixed_inputs_both_variants_and_all_safety_families():
+    manifest = json.loads(HANDOFF_MANIFEST.read_text(encoding="utf8"))
+    open_loop = {"member_count": 10, "weights_sha256": "a" * 64}
+    for name, data in (
+        ("waymo", manifest["files"]["waymo_val"]),
+        ("lidar", manifest["lidar_from_github"]["val"]),
+    ):
+        open_loop[name] = {
+            "n": data["windows"],
+            "validation_sha256": data["sha256"],
+            "identity_gap": 0,
+        }
+    open_loop["waymo"]["ade_4s"] = 1.23459
+    closed_loop = {
+        "weights_sha256": "a" * 64,
+        "n_stress_per_family": 20,
+        "beams": 720,
+        "range_noise": 0.02,
+        "merged_uncertainty": {
+            "merged_k00": {"component": "total", "scale": 0.0},
+            "merged_k10": {"component": "epistemic", "scale": 1.0},
+        },
+        "stress_summary": [
+            {
+                "variant": variant,
+                "family": family,
+                "n": 20,
+                "phantom_or_brake_rate": 0.55,
+                "front_collision_rate": 0.0,
+            }
+            for variant in ("merged_k00", "merged_k10")
+            for family in STRESS_FAMILIES
+        ],
+    }
+    assert check(open_loop, closed_loop)["accepted"]
+    closed_loop["stress_summary"][3]["phantom_or_brake_rate"] = 0.6
+    closed_loop["stress_summary"][-1]["front_collision_rate"] = 0.05
+    open_loop["waymo"]["ade_4s"] = 1.2346
+    rejected = check(open_loop, closed_loop)
+    assert not rejected["accepted"]
+    assert not rejected["gates"]["waymo_ade4"]
+    assert not rejected["gates"]["merged_k10_phantom_braking"]
+    assert not rejected["gates"]["merged_k10_front_collision"]
+    closed_loop["stress_summary"].pop()
+    with pytest.raises(ValueError, match="Incomplete or duplicate"):
+        check(open_loop, closed_loop)
+    closed_loop["weights_sha256"] = "b" * 64
+    with pytest.raises(ValueError, match="same weights"):
+        check(open_loop, closed_loop)

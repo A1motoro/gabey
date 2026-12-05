@@ -2,7 +2,7 @@
 
 ## Plan3 队友联合训练数据
 
-切换到 `plan3训练代码` 分支后，在仓库根目录运行 `python scripts/download_plan3_handoff.py`，
+在仓库根目录运行 `python scripts/download_plan3_handoff.py`，
 即可从 [GitHub Release](https://github.com/A1motoro/gabey/releases/tag/plan3-waymo-handoff-2026-12-04)
 下载并校验约 613MB 的 Waymo 交接包。包含 994,127 个训练窗口及原固定验证集 2,218 个窗口，
 已排除与 LiDAR 验证集重叠的 90 个场景。两份 LiDAR 数据由本分支提供。
@@ -126,13 +126,7 @@ predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz
 
 ### 合并训练：Waymo 百万窗口 + 激光雷达 + 十成员集成
 
-把 PR 28 的干净 Waymo 窗口和 PR 29 的激光雷达窗口配成各半的训练集，再用 PR 27 的十成员协议重训。产物是一份新的集成权重，不替换 `deep_ensemble_h256.npz` 或默认单网络。黄子昱的 Windows RTX 5060 上按 [训练指南](docs/plan3_merged_ensemble_guide.md) 操作。学校 GPU 上可在仓库根目录执行：
-
-```bash
-bash experiments/run_merged_ensemble.sh /path/train_n1000000.npz /path/val_fixed.npz
-```
-
-开环结果写到 `outputs/merged_ensemble/open_loop.json`。闭环误刹仍用 `experiments/exp10_lidar_robust_nn.py --ensemble-weights` 看 `merged_k00` 和 `merged_k10`。
+使用场景隔离后的 Waymo 窗口与 Run 4 LiDAR 窗口，按 PR 27 的十成员协议联合训练。训练入口支持调整 Waymo 窗口数，通过 `acceptance.json` 汇总固定开环验证与 exp10 闭环门槛。运行、续训和各不确定性变体的定义见 [训练与验收指南](docs/plan3_merged_ensemble_guide.md)。
 
 ### 可选扩展：2D 激光雷达感知
 

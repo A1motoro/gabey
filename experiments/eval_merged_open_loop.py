@@ -11,6 +11,7 @@ not this ADE.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -23,13 +24,11 @@ if str(ROOT / "src") not in sys.path:
 if str(ROOT / "experiments") not in sys.path:
     sys.path.insert(0, str(ROOT / "experiments"))
 
+from check_merged_acceptance import WAYMO_ADE4_LIMIT
 from train_waymo_neural import load_npz_dataset
 
-from pbs.prediction.ensemble import EnsemblePredictor, decompose_uncertainty
+from pbs.prediction.ensemble import EnsemblePredictor
 from pbs.prediction.neural import gaussian_nll_2d
-
-WAYMO_ADE4_REFERENCE = 1.1758
-WAYMO_ADE4_LIMIT = WAYMO_ADE4_REFERENCE * 1.05
 
 
 def displacement_metrics(mean: np.ndarray, std: np.ndarray, future: np.ndarray) -> dict[str, float]:
@@ -57,12 +56,11 @@ def uncertainty_identity_gap(predictor: EnsemblePredictor, data: dict[str, np.nd
     n = min(256, len(data["hist_traj"]))
     hist = data["hist_traj"][:n]
     lane = data["lane_ctx"][:n]
-    _, std = predictor.forward_batch(hist, lane)
-    mean, aleatoric, epistemic = decompose_uncertainty(
-        predictor._member_means, predictor._member_stds
-    )
-    del mean
-    return float(np.max(np.abs(np.hypot(aleatoric, epistemic) - std)))
+    mean, std = predictor.forward_batch(hist, lane)
+    member_means = predictor._member_means
+    member_stds = predictor._member_stds
+    expected_var = np.mean(member_stds**2 + (member_means - mean)**2, axis=0)
+    return float(np.max(np.abs(np.sqrt(expected_var) - std)))
 
 
 def main() -> None:
@@ -74,19 +72,24 @@ def main() -> None:
     args = parser.parse_args()
 
     predictor = EnsemblePredictor(args.weights, use_lane=True, name="merged_ensemble")
-    report = {"weights": str(args.weights), "member_count": int(predictor.member_count)}
+    report = {
+        "weights": str(args.weights),
+        "weights_sha256": hashlib.sha256(args.weights.read_bytes()).hexdigest(),
+        "member_count": int(predictor.member_count),
+    }
     gaps = []
     for name, path in (("waymo", args.waymo_val), ("lidar", args.lidar_val)):
         data = load_npz_dataset(path)
         mean, std = predict_split(predictor, data)
         metrics = displacement_metrics(mean, std, data["future_xy"])
         metrics["identity_gap"] = uncertainty_identity_gap(predictor, data)
+        metrics["validation_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
         gaps.append(metrics["identity_gap"])
         report[name] = metrics
     report["waymo_ade4_limit"] = WAYMO_ADE4_LIMIT
     report["waymo_ade4_gate"] = bool(report["waymo"]["ade_4s"] <= WAYMO_ADE4_LIMIT)
-    report["identity_gate"] = bool(max(gaps) <= 1e-6)
-    text = json.dumps(report, indent=2)
+    report["identity_gate"] = all(gap <= 1e-6 for gap in gaps)
+    text = json.dumps(report, indent=2, allow_nan=False)
     print(text, flush=True)
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)

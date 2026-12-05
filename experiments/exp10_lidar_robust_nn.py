@@ -1,4 +1,4 @@
-"""Closed-loop evaluation for Plan-3 LiDAR-robust NeuralPredictor (exp10).
+"""Closed-loop evaluation for Plan-3 LiDAR-robust predictors (exp10).
 
 Compares CV, clean NN (waymo_nn_lane.npz), and LiDAR-robust NN (waymo_nn_lidar.npz)
 across κ ∈ {0.0, 0.5, 1.0} under ``PerceptionPipeline`` + ``StagedBrakingPolicy``
@@ -16,11 +16,17 @@ from __future__ import annotations
 
 # Direct-script execution needs ROOT/src and ROOT/experiments on sys.path.
 # ruff: noqa: E402
-
 import argparse
+import hashlib
 import json
+import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+
+# Each simulation performs many small matrix products. Avoid nested BLAS pools.
+for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(variable, "1")
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -28,10 +34,10 @@ if str(ROOT / "src") not in sys.path:
 if str(ROOT / "experiments") not in sys.path:
     sys.path.insert(0, str(ROOT / "experiments"))
 
+import generate_lidar_dataset as gld
 import numpy as np
 import pandas as pd
 
-import generate_lidar_dataset as gld
 from pbs.data.perception_scenarios import adjacent_partial_occlusion, occluded_cut_in
 from pbs.data.scenarios import make_scenario
 from pbs.data.womd import load_clip
@@ -48,14 +54,33 @@ DEFAULT_FOLLOWER = FollowerConfig(init_rear_gap=9.5, reaction_time=1.1)
 
 
 def _make_variants(
-    lidar_weights: Path, ensemble_weights: Path | None = None
+    lidar_weights: Path, ensemble_weights: Path | None = None, *, merged_only: bool = False
 ) -> dict[str, PredictiveAssessor]:
+    variants = {} if merged_only else _make_baselines(lidar_weights)
+    if ensemble_weights is not None:
+        if not ensemble_weights.is_file():
+            raise FileNotFoundError(f"Merged ensemble weights not found: {ensemble_weights}")
+        for name, scale, component in (
+            ("merged_k00", 0.0, "total"),
+            ("merged_k10", 1.0, "epistemic"),
+            ("merged_total_k10", 1.0, "total"),
+        ):
+            variants[name] = PredictiveAssessor(
+                EnsemblePredictor(ensemble_weights, use_lane=True, name=name),
+                uncertainty_scale=scale,
+                uncertainty_component=component,
+                name=name,
+            )
+    return variants
+
+
+def _make_baselines(lidar_weights: Path) -> dict[str, PredictiveAssessor]:
     if not lidar_weights.is_file():
         raise FileNotFoundError(
             f"LiDAR-robust weights not found: {lidar_weights}. "
             "Run `python experiments/train_lidar_neural.py` first."
         )
-    variants = {
+    return {
         "cv": PredictiveAssessor(ConstantVelocityPredictor(), name="cv"),
         "nn_clean": PredictiveAssessor(
             NeuralPredictor(use_lane=True, name="nn_clean"),
@@ -83,16 +108,6 @@ def _make_variants(
             name="nn_lidar_ua10",
         ),
     }
-    if ensemble_weights is not None:
-        if not ensemble_weights.is_file():
-            raise FileNotFoundError(f"Merged ensemble weights not found: {ensemble_weights}")
-        for scale, name in ((0.0, "merged_k00"), (1.0, "merged_k10")):
-            variants[name] = PredictiveAssessor(
-                EnsemblePredictor(ensemble_weights, use_lane=True, name=name),
-                uncertainty_scale=scale,
-                name=name,
-            )
-    return variants
 
 
 def _eval_one_run(
@@ -182,6 +197,34 @@ def _stress_suite(
     return cases
 
 
+_VARIANTS: dict[str, PredictiveAssessor] = {}
+
+
+def _init_variants(lidar_weights: Path, ensemble_weights: Path | None, merged_only: bool) -> None:
+    global _VARIANTS
+    _VARIANTS = _make_variants(lidar_weights, ensemble_weights, merged_only=merged_only)
+
+
+def _eval_case(job) -> list[dict]:
+    labels, scenario, duration, horizon, seed, beams, noise = job
+    return [
+        {
+            **labels,
+            "variant": name,
+            **_eval_one_run(
+                scenario,
+                assessor,
+                duration=duration,
+                horizon=horizon,
+                sensor_seed=seed,
+                num_beams=beams,
+                range_noise=noise,
+            ),
+        }
+        for name, assessor in _VARIANTS.items()
+    ]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lidar-weights", type=Path, default=DEFAULT_LIDAR_WEIGHTS)
@@ -189,8 +232,10 @@ def main() -> None:
         "--ensemble-weights",
         type=Path,
         default=None,
-        help="Optional merged ensemble; adds merged_k00 and merged_k10 variants",
+        help="Optional merged ensemble; adds mean-only, total, and epistemic variants",
     )
+    parser.add_argument("--merged-only", action="store_true", help="Run only the ensemble variants")
+    parser.add_argument("--workers", type=int, default=1, help="Parallel simulation workers")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument(
         "--n-stress", type=int, default=20, help="Held-out scenarios per stress family"
@@ -203,37 +248,30 @@ def main() -> None:
     args = parser.parse_args()
 
     n_stress = 6 if args.quick else args.n_stress
-    variants = _make_variants(args.lidar_weights, args.ensemble_weights)
-
-    # Suite A: canonical cases
-    canon_rows = []
-    for case_name, sc, dur, hor in _canonical_cases():
-        for vname, assessor in variants.items():
-            res = _eval_one_run(
-                sc,
-                assessor,
-                duration=dur,
-                horizon=hor,
-                sensor_seed=7,
-                num_beams=args.beams,
-                range_noise=args.range_noise,
-            )
-            canon_rows.append({"case": case_name, "variant": vname, **res})
-
-    # Suite B: held-out stress grid
-    stress_rows = []
-    for family, cid, sc, dur, sseed in _stress_suite(n_stress):
-        for vname, assessor in variants.items():
-            res = _eval_one_run(
-                sc,
-                assessor,
-                duration=dur,
-                horizon=40,
-                sensor_seed=sseed,
-                num_beams=args.beams,
-                range_noise=args.range_noise,
-            )
-            stress_rows.append({"family": family, "case_id": cid, "variant": vname, **res})
+    if min(n_stress, args.workers) < 1:
+        parser.error("--n-stress and --workers must be positive")
+    if args.merged_only and args.ensemble_weights is None:
+        parser.error("--merged-only requires --ensemble-weights")
+    initargs = (args.lidar_weights, args.ensemble_weights, args.merged_only)
+    _init_variants(*initargs)
+    sensor = (args.beams, args.range_noise)
+    canonical = [
+        ({"case": name}, sc, dur, hor, 7, *sensor) for name, sc, dur, hor in _canonical_cases()
+    ]
+    stress = [
+        ({"family": family, "case_id": cid}, sc, dur, 40, seed, *sensor)
+        for family, cid, sc, dur, seed in _stress_suite(n_stress)
+    ]
+    jobs = canonical + stress
+    if args.workers == 1:
+        case_rows = list(map(_eval_case, jobs))
+    else:
+        with ProcessPoolExecutor(
+            max_workers=args.workers, initializer=_init_variants, initargs=initargs
+        ) as pool:
+            case_rows = list(pool.map(_eval_case, jobs))
+    canon_rows = [row for case in case_rows[: len(canonical)] for row in case]
+    stress_rows = [row for case in case_rows[len(canonical) :] for row in case]
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     df_canon = pd.DataFrame(canon_rows)
@@ -257,6 +295,17 @@ def main() -> None:
 
     summary = {
         "lidar_weights": str(args.lidar_weights),
+        "ensemble_weights": str(args.ensemble_weights) if args.ensemble_weights else None,
+        "weights_sha256": (
+            hashlib.sha256(args.ensemble_weights.read_bytes()).hexdigest()
+            if args.ensemble_weights is not None
+            else None
+        ),
+        "merged_uncertainty": {
+            name: {"component": assessor.uncertainty_component, "scale": assessor.uncertainty_scale}
+            for name, assessor in _VARIANTS.items()
+            if name.startswith("merged_")
+        },
         "n_stress_per_family": n_stress,
         "beams": args.beams,
         "range_noise": args.range_noise,

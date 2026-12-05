@@ -6,7 +6,7 @@
 ## GitHub 获取
 
 两份外部 Waymo 输入已发布为 [GitHub Release](https://github.com/A1motoro/gabey/releases/tag/plan3-waymo-handoff-2026-12-04)。
-队友切换到 `plan3训练代码` 分支，在仓库根目录运行：
+在含 Plan 3 训练入口的分支上，从仓库根目录运行：
 
 ```bash
 python scripts/download_plan3_handoff.py
@@ -24,7 +24,7 @@ python scripts/download_plan3_handoff.py
 原百万训练文件与 LiDAR 验证集有 90 个共同场景。本副本剔除这些场景的全部
 5,873 个训练窗口，保留两边原验证集；两类数据的训练/验证场景交叉已确认是 0。
 不要用未经排除的原百万训练文件替换这份副本。每份数据仍有相同的 10 帧历史、20 维车道、
-40 帧未来及归一化契约。训练入口从此副本抽 154,872 窗口，与 Run 4 的 154,872 窗口配平，
+40 帧未来及归一化契约。训练入口默认从此副本抽 154,872 窗口，与 Run 4 的 154,872 窗口配平，
 合计 309,744 条；选择验证集是 4,436 条，完整原验证集还会分别做开环评测。
 
 ## 队友步骤
@@ -32,7 +32,7 @@ python scripts/download_plan3_handoff.py
 1. 新克隆源码：`git clone --branch "plan3训练代码" --single-branch https://github.com/A1motoro/gabey.git`。
    若使用已有仓库，请按团队习惯保存本地修改，再 fetch 并切换该分支。
    训练实现来自上述 a4c4bcb 版本；新增提交提供数据下载和校验，保留当前训练分支即可。
-2. 把本 ZIP 解压到仓库根目录，保留 `data/plan3_waymo_handoff/` 目录结构。
+2. 运行上面的下载脚本。已经下载 ZIP 时传入 `--archive /path/to/file.zip`。
 3. 确认 GitHub 已带下来的 `data/plan3_run4/run4_highd_sim_womd_train.npz` 与 `_val.npz`
    大小分别为 77,933,158 与 20,392,886 字节。
 4. 使用兼容 GPU 的 CUDA PyTorch 环境，Python >=3.10；`torch.cuda.is_available()` 应为 True。
@@ -63,11 +63,12 @@ Windows 初次运行：
 
 这是训练新十成员模型的数据交接，不需要旧单模型 `.npz`、37GB 原始 TFRecord、Cloud SDK
 登录资料或本机 `.venv`。中断后按 GitHub 的合并训练指南恢复；不要覆盖已有输出。
-Linux 入口只自动运行开环，闭环按其最后打印的 exp10 命令补跑；Windows 入口默认也做闭环。
+Linux 和 Windows 入口均运行开环、闭环和验收。复训配比及跳过闭环的选项见
+[合并集成训练与验收指南](docs/plan3_merged_ensemble_guide.md)。
 
 ## 训练后交回
 
 交回 `outputs/merged_ensemble_scene_safe/run/deep_ensemble_h256.npz`、`members_summary.json`、
-`training_config.json`，以及 `outputs/merged_ensemble_scene_safe/data/manifest.json`、`open_loop.json`、
+`training_config.json`，以及 `outputs/merged_ensemble_scene_safe/data/manifest.json`、`open_loop.json`、`acceptance.json`、
 `exp10/exp10_stress_summary.csv`、`exp10/exp10_summary.json` 和 `exp10/exp10_canonical.csv`。
 保留训练输出以便恢复。确认精度与闭环指标后再决定模型采用方式。

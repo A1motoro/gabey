@@ -9,6 +9,7 @@ outputs/logs/*
 /outputs/idea2*/
 /outputs/idea2_results.zip
 /outputs/merged_ensemble/
+/outputs/merged_ensemble_*/
 !outputs/**/.gitkeep
 !outputs/logs/idea2-validation/
 !outputs/logs/idea2-validation/*
