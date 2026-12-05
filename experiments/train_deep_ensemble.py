@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -53,12 +54,24 @@ def main():
     p.add_argument("--epochs-warmup", type=int, default=25)
     p.add_argument("--epochs-nll", type=int, default=35)
     p.add_argument("--batch-size", type=int, default=256)
+    p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--init-members", type=Path, help="Use matching schema-1 member NPZs to start")
     p.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     p.add_argument("--out", type=Path, default=ROOT / "outputs/idea2")
     p.add_argument("--resume", action="store_true")
     args = p.parse_args()
     if not 1 <= args.members <= 20 or min(args.epochs_warmup, args.epochs_nll) < 1:
         p.error("Require 1..20 members and both training stages >= 1 epoch")
+    if not math.isfinite(args.lr) or args.lr <= 0:
+        p.error("--lr must be positive and finite")
+    initial_paths = []
+    if args.init_members is not None:
+        if args.init_members.resolve() == (args.out / "members").resolve():
+            p.error("Initial member weights and the new output must use different directories")
+        initial_paths = [args.init_members / f"member_{i:02d}.npz" for i in range(args.members)]
+        for path in initial_paths:
+            if not path.is_file():
+                p.error(f"Missing initial member weights: {path}")
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable; refusing silent CPU fallback")
     torch.set_num_threads(1)
@@ -88,6 +101,13 @@ def main():
         "torch": torch.__version__,
         "gpu": torch.cuda.get_device_name(0) if args.device == "cuda" else None,
     }
+    if args.lr != 1e-3:
+        config["lr"] = args.lr
+    if initial_paths:
+        config["initial_member_sha256"] = [
+            hashlib.sha256(path.read_bytes()).hexdigest() for path in initial_paths
+        ]
+        config["batching"] = "indexed"
     config_path = args.out / "training_config.json"
     if config_path.exists() and not args.resume:
         raise ValueError("Output already contains a run; use --resume or a new --out")
@@ -137,12 +157,14 @@ def main():
                 epochs_warmup=args.epochs_warmup,
                 epochs_nll=args.epochs_nll,
                 batch_size=args.batch_size,
-                lr=1e-3,
+                lr=args.lr,
                 seed=seed,
                 device=args.device,
                 data_source=source,
                 bench_iters=200,
                 cv_synth_ade_2s=cv_ade,
+                batching=config.get("batching", "dataloader"),
+                initial_weights=initial_paths[i] if initial_paths else None,
             )
             row.update(
                 seed=seed,
