@@ -148,6 +148,15 @@ data/             不入库（见「数据说明」）
 
 数据流：`M1 scenario → M2 prediction → risk (TTC) → M3 sim/decision → M4 evaluation`
 
+## 实验中心与答辩展示
+
+```bash
+python examples/cut_in_demo.py --portal
+```
+
+在本地浏览器统一访问实验图表、CSV、典型案例和答辩模式。详情实时运行并在失败时回退到已验证结果。
+投屏方式、数据来源和复现说明见 [实验中心使用说明](docs/experiment-portal.md)。
+
 ## 2.5D Cut-in 演示
 
 ```bash
