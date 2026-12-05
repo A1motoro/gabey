@@ -5,12 +5,12 @@ import { ENTITY_COLORS, chart, element, fmt, label } from "./portal-charts.js";
 import { car, context, forecast, road, scaleBar, sigma, view } from "./portal-road.js";
 
 const MODEL_LABELS = {
-  cv: "Constant velocity (CV)", nn: "NN · synthetic-trained", nn_waymo: "NN · Waymo 1M-trained",
+  cv: "Constant velocity (CV)", nn: "NN · synthetic-trained", nn_waymo: "NN · Waymo 1M-trained", nn_lidar: "NN · final (LiDAR-robust)",
 };
-const SHORT = { cv: "CV", nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M" };
-const ROAD_COLORS = { cv: "#4f95ff", nn: "#f0b23c", nn_waymo: "#2fd3a8" };
-const DASH = { cv: [2, 6], nn: [12, 5, 2, 5], nn_waymo: [] };
-const ORDER = ["cv", "nn", "nn_waymo"];
+const SHORT = { cv: "CV", nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M", nn_lidar: "NN · final" };
+export const ROAD_COLORS = { cv: "#4f95ff", nn: "#f0b23c", nn_waymo: "#2fd3a8", nn_lidar: "#e08cf5" };
+const DASH = { cv: [2, 6], nn: [12, 5, 2, 5], nn_waymo: [], nn_lidar: [] };
+const ORDER = ["cv", "nn", "nn_waymo", "nn_lidar"];
 
 let cardRequest;
 export function modelCard() {
@@ -74,25 +74,24 @@ export function modelSlide() {
       chartSlot.replaceChildren(element("p", { className: "empty panel", text: "The recorded Waymo scaling study (artifacts/waymo_scaling_million) is not in this checkout." }));
       return;
     }
-    const top = w.scaling.at(-1);
+    const top = w.scaling.at(-1), lidar = card.lidar, final = card.checkpoints.nn_lidar;
     facts.replaceChildren(
-      fact(ck.n_params.toLocaleString(), "parameters · 256 wide, 2 residual blocks"),
-      fact(nLabel(w.selected.n_train), t("training windows from {scenes} Waymo scenes", { scenes: top.scene_count.toLocaleString() })),
-      fact(`${w.processed_gb} GB`, t("WOMD v1.2 processed ({shards} shards)", { shards: w.processed_shards })),
-      fact(`${w.protocol.epochs_warmup} + ${w.protocol.epochs_nll}`, t("epochs: Smooth-L1 warm-up + Gaussian NLL · batch {batch}", { batch: w.protocol.batch_size })),
-      fact(`${fmt(w.selected.validation_ade_4s, 2)} m`, t("4 s ADE on {count} held-out windows", { count: w.validation_windows.toLocaleString() })),
+      fact(ck.n_params.toLocaleString(), "parameters · 256 wide, 2 residual blocks · same network for every checkpoint"),
+      fact(nLabel(w.selected.n_train), t("Waymo windows in the scaling study ({scenes} scenes)", { scenes: top.scene_count.toLocaleString() })),
+      ...(final ? [fact(final.n_train.toLocaleString(), "samples for the final model: highD + simulator LiDAR + WOMD LiDAR")] : []),
+      fact(`${fmt(w.selected.validation_ade_4s, 2)} m`, t("4 s ADE of the 1M Waymo model on {count} held-out windows", { count: w.validation_windows.toLocaleString() })),
+      ...(lidar ? [fact(`${fmt(lidar.frozen_waymo_12_clips_open_loop_ade_2s.run4_highd_sim_womd_n00, 3)} m`, t("2 s ADE of the final model on 12 frozen Waymo clips seen through LiDAR (CV {cv} m)", {
+        cv: fmt(lidar.frozen_waymo_12_clips_open_loop_ade_2s.cv, 3) }))] : []),
       fact(`${fmt(top.mlp_latency_ms.mean, 2)} ms`, t("per forward pass in pure NumPy · trained on {gpu}", { gpu: ck.gpu_name || "GPU" })),
     );
-    const fx = card.fixtures;
+    const fx = card.fixtures, models = ["cv", "nn_waymo", "nn_lidar"].filter((m) => fx.mean_ade[m] != null);
     chartSlot.replaceChildren(chart({
-      title: t("On our {n} recorded cut-ins: mean 3 s error {nn} m vs {cv} m for CV", {
-        n: fx.clips.length, nn: fmt(fx.mean_ade.nn_waymo, 2), cv: fmt(fx.mean_ade.cv, 2),
+      title: t("Clean recorded tracks: CV {cv} m · Waymo NN {nw} m · final {nl} m", {
+        cv: fmt(fx.mean_ade.cv, 2), nw: fmt(fx.mean_ade.nn_waymo, 2), nl: fmt(fx.mean_ade.nn_lidar, 2),
       }),
-      note: t("Average error over the 3 s forecast, every 0.1 s through each clip. Lowest error per clip: CV {cv}, synthetic NN {nn}, Waymo NN {nw}. Not used in training.", {
-        cv: fx.wins.cv, nn: fx.wins.nn, nw: fx.wins.nn_waymo,
-      }),
+      note: t("Mean 3 s error on {n} recorded cut-ins with perfect tracks, never used in training. The final model gives up a little here to stay accurate on noisy LiDAR tracks.", { n: fx.clips.length }),
       view: "bar", xLabel: "Recorded Waymo cut-in", yLabel: "Mean 3 s ADE (m)",
-      rows: fx.clips.flatMap((clip, i) => ["cv", "nn", "nn_waymo"].map((m) => ({
+      rows: fx.clips.flatMap((clip, i) => models.map((m) => ({
         x: t("Clip {n}", { n: i + 1 }), y: clip.ade[m], group: m,
         detail: `${t(clip.label)} · ${label(m)} · ${fmt(clip.ade[m], 2)} m`,
       }))),
@@ -140,7 +139,7 @@ function lookahead(container, step, models, shown, maxErr, dt) {
 
 /** Slide: replay a Waymo or synthetic cut-in and run every forecaster at each 0.1 s step. */
 export function forecastSlide() {
-  const S = { data: null, agent: null, i: 0, f: 0, playing: false, shown: { cv: true, nn: true, nn_waymo: true }, maxAde: 1, maxErr: 3 };
+  const S = { data: null, agent: null, i: 0, f: 0, playing: false, shown: { cv: true, nn: false, nn_waymo: true, nn_lidar: true }, maxAde: 1, maxErr: 3, cam: null };
   const scene = element("select", { "aria-label": "Forecast scene" });
   const sigmaToggle = element("input", { type: "checkbox", checked: "" });
   const canvas = element("canvas", { className: "forecast-canvas", "aria-label": "Overhead view: observed history, the true future and each model's forecast" });
@@ -161,7 +160,7 @@ export function forecastSlide() {
   const root = element("div", { className: "forecast-slide" }, [
     element("div", { className: "forecast-toolbar" }, [
       element("label", { className: "select-field" }, [element("span", { text: "Scene" }), scene]),
-      element("label", { className: "check-field" }, [sigmaToggle, element("span", { text: "Show σ ellipses" })]),
+      element("label", { className: "check-field" }, [sigmaToggle, element("span", { text: "σ every 0.5 s" })]),
       legend,
     ]),
     element("div", { className: "forecast-main" }, [
@@ -169,7 +168,6 @@ export function forecastSlide() {
       element("aside", { className: "forecast-panel panel" }, [
         element("h4", {}, [t("Error at this moment"), " ", timeNote]), nowBars,
         element("h4", { text: "Error vs look-ahead" }), curve,
-        element("h4", { text: "This clip · mean 3 s ADE" }), clipBars,
         element("h4", { text: "All Waymo cut-in fixtures · mean 3 s ADE" }), allBars, allNote,
       ]),
     ]),
@@ -202,14 +200,28 @@ export function forecastSlide() {
         maxErr = Math.max(maxErr, ...step.models[m].errors);
       }
       S.maxAde = maxAde; S.maxErr = Math.min(8, Math.ceil(maxErr));
+      // One camera for the whole clip (as in the demo replay): it follows the target at a fixed
+      // scale and a fixed lateral position, so the road never zooms or jumps between frames.
+      let ahead = 20, behind = -12, ymin = Infinity, ymax = -Infinity;
+      for (const step of S.agent.steps) {
+        const [ox, oy] = step.history.at(-1);
+        const k = data.ego.t.findIndex((v) => v >= step.t);
+        if (k >= 0) behind = Math.min(behind, Math.max(data.ego.x[k] - ox - 4, -45));
+        for (const m of data.models) for (const [x, y] of step.models[m].mean) {
+          ahead = Math.max(ahead, Math.min(x - ox, 60)); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y);
+        }
+        ymin = Math.min(ymin, oy); ymax = Math.max(ymax, oy);
+      }
+      const egoY = data.ego.y; ymin = Math.min(ymin, ...egoY); ymax = Math.max(ymax, ...egoY);
+      S.cam = { dx: (ahead + behind) / 2, width: ahead - behind + 8, cy: (ymin + ymax) / 2, height: Math.min(30, ymax - ymin + 7) };
       slider.max = String(S.agent.steps.length - 1);
       drawLegend();
       const models = data.models.filter((m) => S.agent.summary[m].mean_ade != null);
       const max = Math.max(...models.map((m) => S.agent.summary[m].mean_ade)) * 1.1;
       bars(clipBars, models.map((m) => ({ label: label(m), value: S.agent.summary[m].mean_ade, color: ENTITY_COLORS[m] })), max);
       note.textContent = t(data.source.kind === "waymo"
-        ? "Recorded Waymo agent · open loop: forecasts never see the future, ego shown cruising"
-        : "Synthetic cut-in · open loop: forecasts never see the future, ego shown cruising");
+        ? "Recorded Waymo agent · open loop: models only predict; the faded ego does not react"
+        : "Synthetic cut-in · open loop: models only predict; the faded ego does not react");
     } catch (error) {
       note.textContent = error.message;
     }
@@ -229,21 +241,22 @@ export function forecastSlide() {
   }
   function draw() {
     const d = S.data, step = S.agent.steps[S.i], time = step.t + S.f * d.dt;
+    const next = S.agent.steps[Math.min(S.i + 1, S.agent.steps.length - 1)], f = next === step ? 0 : S.f;
     const [c, w, h] = context(canvas);
-    if (!w || !h) return;
+    if (!w || !h || !S.cam) return;
     const sample = (track, key) => {
       const ts = track.t; let k = ts.findIndex((v) => v > time);
       if (k <= 0) k = k === 0 ? 1 : ts.length - 1;
-      const f = Math.max(0, Math.min(1, (time - ts[k - 1]) / ((ts[k] - ts[k - 1]) || 1)));
-      return track[key][k - 1] + (track[key][k] - track[key][k - 1]) * f;
+      const g = Math.max(0, Math.min(1, (time - ts[k - 1]) / ((ts[k] - ts[k - 1]) || 1)));
+      return track[key][k - 1] + (track[key][k] - track[key][k - 1]) * g;
     };
+    // Forecasts are blended between consecutive 0.1 s decisions so the lines glide with the car.
+    const mix = (a, b) => a.map((p, k) => b[k] ? p.map((v, j) => v + (b[k][j] - v) * f) : p);
     const target = [sample(S.agent, "x"), sample(S.agent, "y")], heading = sample(S.agent, "heading");
     const ego = [sample(d.ego, "x"), sample(d.ego, "y")];
-    // Keep the ego, the target and the 3 s forecast in frame.
-    const left = Math.min(ego[0], target[0]) - 6, right = Math.max(ego[0], target[0]) + 34;
-    const s = Math.min(w / Math.max(44, right - left), h / 13.5);
-    const v = view(w, h, (left + right) / 2, (target[1] + ego[1]) / 2, s);
-    road(c, v, { lines: d.lane_lines.map((y) => [[v.cx - 300, y], [v.cx + 300, y]]), lane: d.lane_width, mapped: false });
+    const s = Math.min(w / S.cam.width, h / Math.max(S.cam.height, 11));
+    const v = view(w, h, target[0] + S.cam.dx, S.cam.cy, s);
+    road(c, v, { lines: d.lane_lines.map((y) => [[v.cx - 400, y], [v.cx + 400, y]]), lane: d.lane_width, mapped: false });
     c.fillStyle = "rgba(233,238,242,.9)";
     step.history.forEach(([x, y], k) => {
       const [px, py] = v.p(x, y);
@@ -251,15 +264,27 @@ export function forecastSlide() {
       c.beginPath(); c.arc(px, py, 2.8, 0, Math.PI * 2); c.fill();
     });
     c.globalAlpha = 1;
-    const origin = step.history.at(-1);
-    if (step.truth.length) forecast(c, v, origin, step.truth, "#e9eef2", { dash: [7, 6], width: 2.4, alpha: 0.9, dot: 3.5 });
+    const origin = target;
+    if (step.truth.length) forecast(c, v, origin, mix(step.truth, next.truth), "#e9eef2", { dash: [7, 6], width: 2.4, alpha: 0.9, dot: 3.5 });
     for (const m of ORDER) {
       if (!d.models.includes(m) || !S.shown[m]) continue;
-      const e = step.models[m];
-      if (sigmaToggle.checked && e.std) for (const k of [9, 19, 29]) if (e.mean[k]) sigma(c, v, e.mean[k], e.std[k], heading, ROAD_COLORS[m]);
-      forecast(c, v, origin, e.mean, ROAD_COLORS[m], { dash: DASH[m], width: m === "nn_waymo" ? 3.8 : 3 });
+      const e = step.models[m], en = next.models[m], mean = mix(e.mean, en.mean);
+      if (sigmaToggle.checked && e.std) {
+        const std = mix(e.std, en.std);
+        for (let k = 4; k < mean.length; k += 5) {
+          const a = mean[k - 1] || origin, dir = Math.atan2(mean[k][1] - a[1], mean[k][0] - a[0]);
+          sigma(c, v, mean[k], std[k], dir, ROAD_COLORS[m]);
+        }
+      }
+      forecast(c, v, origin, mean, ROAD_COLORS[m], { dash: DASH[m], width: m === "nn_lidar" ? 3.8 : 3 });
     }
-    car(c, v, ...ego, d.ego.heading, { color: "#2f6f9c", label: t("Ego") });
+    // Open loop: the ego never reacts here, so it is drawn as a faded ghost to avoid implying it brakes.
+    c.save(); c.globalAlpha = 0.3;
+    car(c, v, ...ego, Array.isArray(d.ego.heading) ? sample(d.ego, "heading") : d.ego.heading, { color: "#8fa3b3" });
+    c.restore();
+    const [gx, gy] = v.p(...ego);
+    c.font = "600 12px Inter, system-ui, sans-serif"; c.textAlign = "center"; c.fillStyle = "rgba(201,211,220,.75)";
+    c.fillText(t("Ego · not reacting (open loop)"), gx, gy + 2.6 * s + 14);
     car(c, v, ...target, heading, { color: "#a5b1bc", label: t("Target"), halo: "rgba(233,238,242,.35)" });
     scaleBar(c, v);
   }
@@ -333,8 +358,8 @@ export function heroCanvas() {
       const heading = Math.atan2(lat(time + 0.05) - lat(time), 0.525);
       const pts = Array.from({ length: 30 }, (_, k) => [22 + 10.5 * (time + (k + 1) * 0.1), lat(time + (k + 1) * 0.1)]);
       if (time > 0.4) {
-        for (const i of [9, 19, 29]) sigma(c, v, pts[i], [0.25 + i * 0.025, 0.12 + i * 0.012], heading, ROAD_COLORS.nn_waymo);
-        forecast(c, v, [ax, ay], pts, ROAD_COLORS.nn_waymo, { width: 3.2, dot: 4.5 });
+        for (const i of [9, 19, 29]) sigma(c, v, pts[i], [0.25 + i * 0.025, 0.12 + i * 0.012], heading, ROAD_COLORS.nn_lidar);
+        forecast(c, v, [ax, ay], pts, ROAD_COLORS.nn_lidar, { width: 3.2, dot: 4.5 });
       }
       car(c, v, ax, ay, heading, { color: "#8a96a2", label: t("Cut-in") });
       car(c, v, egoX, 0, 0, { color: "#2f6f9c", label: t("Ego"),

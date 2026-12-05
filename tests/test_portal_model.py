@@ -103,3 +103,14 @@ def test_showcase_assets_are_served():
     from pbs.demo.server import ASSETS
 
     assert "/portal-showcase.js" in ASSETS
+
+
+def test_final_lidar_predictor_is_offered():
+    from pbs.demo.assessors import demo_system_factories
+    from pbs.demo.model import forecast_models, model_card
+
+    assert "nn_lidar" in forecast_models()
+    assert {"nn_lidar", "nn_lidar_ua"} <= set(demo_system_factories())
+    card = model_card()
+    assert card["checkpoints"]["nn_lidar"]["n_train"] > 100_000
+    assert card["lidar"]["frozen_waymo_12_clips_open_loop_ade_2s"]["run4_highd_sim_womd_n00"] < 0.6

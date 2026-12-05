@@ -4,7 +4,7 @@ import { readLiveGrid, renderResults } from "./portal-results.js";
 import { createLiveGrid } from "./portal-live-grid.js";
 import { forecastSlide, heroCanvas, modelSlide } from "./portal-model.js";
 import {
-  conclusionSlide, extensionsSlide, landscapeSlide, leadSlide, loopSlide, pipelineSlide, scalingSlide, sigmaSlide,
+  conclusionSlide, extensionsSlide, landscapeSlide, lidarNNSlide, leadSlide, loopSlide, pipelineSlide, scalingSlide, sigmaSlide,
   testsetSlide, tradeoffSlide,
 } from "./portal-showcase.js";
 
@@ -19,31 +19,20 @@ const statuses = {
   available: ["Ready to run", "available"], planned: ["Planned", "planned"],
 };
 const slides = [
-  { key: "question", chapter: "Problem", title: "Can prediction buy braking time?", subtitle: "Automatic emergency braking when a car cuts in" },
-  { key: "landscape", chapter: "Baseline", custom: landscapeSlide, title: "252 cut-ins: where does prediction change the outcome?",
-    subtitle: "Reactive braking against a constant-velocity (CV) forecast on the full synthetic grid." },
-  { key: "trade-off", chapter: "Baseline", custom: tradeoffSlide, title: "Earlier braking: fewer collisions, more false alarms",
-    subtitle: "Full threshold sweep and the collision boundary of every baseline system." },
-  { key: "lead-time", chapter: "Baseline", custom: leadSlide, title: "CV buys time on synthetic roads, not on real ones",
-    subtitle: "How much earlier CV brakes, and how fast its forecast drifts on recorded Waymo cut-ins." },
-  { key: "data", chapter: "Neural network", custom: pipelineSlide, title: "One million windows of real traffic",
-    subtitle: "How the Waymo Open Motion Dataset becomes a training set." },
-  { key: "model", chapter: "Neural network", custom: modelSlide, title: "What did the network learn from real traffic?",
-    subtitle: "A physics-anchored residual network that predicts a path and its uncertainty." },
-  { key: "scaling", chapter: "Neural network", custom: scalingSlide, title: "More data, better forecasts",
-    subtitle: "Validation error of four nested training sets, three seeds each." },
-  { key: "forecast", chapter: "Neural network", custom: forecastSlide, title: "Watch the trained model forecast a cut-in",
-    subtitle: "Every 0.1 s each model sees one second of history and predicts the next three." },
-  { key: "sigma", chapter: "Neural network", custom: sigmaSlide, title: "From σ to a bigger braking footprint",
-    subtitle: "How the uncertainty-aware assessor (NN-UA) turns predicted σ into earlier braking." },
-  { key: "closed-loop", chapter: "Closed loop", custom: loopSlide, title: "Three cars, one cut-in, live",
-    subtitle: "Reactive, CV and the trained network each drive the same scene in closed loop." },
-  { key: "test-sets", chapter: "Closed loop", custom: testsetSlide, title: "Does the better forecaster brake better?",
-    subtitle: "Closed-loop results on the boundary and primary test suites for every training size." },
-  { key: "extensions", chapter: "Extensions", custom: extensionsSlide, title: "Beyond perfect tracks and a single car",
-    subtitle: "LiDAR perception through occlusion, and the vehicle behind the ego." },
-  { key: "conclusion", chapter: "Wrap-up", custom: conclusionSlide, title: "What we learned",
-    subtitle: "Results, limits and next steps." },
+  { key: "question", chapter: "Problem", title: "Can prediction buy braking time?", subtitle: "Emergency braking when a car cuts in" },
+  { key: "landscape", chapter: "Baseline", custom: landscapeSlide, title: "252 cut-ins: Reactive vs CV", subtitle: "Full synthetic grid, recorded run" },
+  { key: "trade-off", chapter: "Baseline", custom: tradeoffSlide, title: "Earlier braking has a price", subtitle: "Threshold sweep and collision boundary" },
+  { key: "lead-time", chapter: "Baseline", custom: leadSlide, title: "CV helps, then drifts", subtitle: "Lead time on synthetic roads, error on real ones" },
+  { key: "data", chapter: "Neural network", custom: pipelineSlide, title: "Training data", subtitle: "Waymo clean tracks, then LiDAR tracks" },
+  { key: "model", chapter: "Neural network", custom: modelSlide, title: "The network", subtitle: "Physics anchor + learned correction + σ" },
+  { key: "scaling", chapter: "Neural network", custom: scalingSlide, title: "How the final model got there", subtitle: "Data scaling and the LiDAR training runs" },
+  { key: "forecast", chapter: "Neural network", custom: forecastSlide, title: "Live forecast on real cut-ins", subtitle: "Open loop: models predict, nobody brakes" },
+  { key: "sigma", chapter: "Neural network", custom: sigmaSlide, title: "From σ to earlier braking", subtitle: "Uncertainty grows the collision footprint" },
+  { key: "closed-loop", chapter: "Closed loop", custom: loopSlide, title: "Three cars, one cut-in", subtitle: "Live closed loop, L3 staged braking" },
+  { key: "test-sets", chapter: "Closed loop", custom: testsetSlide, title: "Better forecast, safer car?", subtitle: "Closed-loop test suites" },
+  { key: "extensions", chapter: "Extensions", custom: extensionsSlide, title: "LiDAR and the car behind", subtitle: "Perception through occlusion · rear-end risk" },
+  { key: "lidar-nn", chapter: "Extensions", custom: lidarNNSlide, title: "LiDAR into the predictor", subtitle: "Noise-robust model on LiDAR tracks" },
+  { key: "conclusion", chapter: "Wrap-up", custom: conclusionSlide, title: "What we learned", subtitle: "Results, limits, next steps" },
 ];
 const highlights = [
   ["exp06", "Synthetic Cut-in", "Frame-by-frame comparison"],
@@ -372,7 +361,7 @@ function intro() {
     element("div", { className: "mechanisms" }, [
       ["reactive", "Reactive", "Estimates time to collision from the current longitudinal gap and relative speed of vehicles already in the ego lane."],
       ["cv", "Predictive", "Forecasts nearby vehicles' motion in two dimensions and checks whether a cut-in will cross the ego vehicle's path."],
-      ["nn_waymo", "Trained NN", "A residual network trained on one million Waymo windows corrects the constant-velocity forecast and reports its uncertainty."],
+      ["nn_lidar", "Trained NN", "A residual network trained on real traffic and LiDAR tracks corrects the constant-velocity forecast and reports its uncertainty σ."],
       ["oracle", "Oracle", "Uses the simulated future trajectory to benchmark how many collisions could be avoided with perfect foresight."],
     ].map(([key, name, text]) => element("article", { className: "panel mechanism", "data-system": key }, [
       element("h3", { text: name }), element("p", { text }),

@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[3]
 WAYMO_DIR = ROOT / "artifacts" / "waymo_scaling_million"
 WAYMO_WEIGHTS = WAYMO_DIR / "weights" / "waymo_nn_lane_n1000000_seed44.npz"
 FIXTURES = ROOT / "tests" / "fixtures"
+# Plan 3 final predictor: the same network trained on LiDAR tracks (highD + simulator + WOMD).
+LIDAR_WEIGHTS = Path(DEFAULT_LANE_WEIGHTS).with_name("waymo_nn_lidar.npz")
+LIDAR_SUMMARY = ROOT / "docs" / "plan3_lidar_nn_summary.json"
 HORIZON = 30  # The same 3 s horizon as the closed-loop braking decisions.
 
 # Reference values on the same frozen validation set, from docs/waymo_scaling_million_results.md.
@@ -39,6 +42,10 @@ def waymo_weights() -> Path | None:
     return WAYMO_WEIGHTS if WAYMO_WEIGHTS.is_file() else None
 
 
+def lidar_weights() -> Path | None:
+    return LIDAR_WEIGHTS if LIDAR_WEIGHTS.is_file() else None
+
+
 def forecast_models():
     """Model key -> factory. The 1M Waymo checkpoint is offered only when it exists."""
     models = {
@@ -49,6 +56,11 @@ def forecast_models():
     if path is not None:
         models["nn_waymo"] = lambda: NeuralPredictor(
             weights_path=path, use_lane=True, name="nn_waymo"
+        )
+    lidar = lidar_weights()
+    if lidar is not None:
+        models["nn_lidar"] = lambda: NeuralPredictor(
+            weights_path=lidar, use_lane=True, name="nn_lidar"
         )
     return models
 
@@ -93,7 +105,12 @@ def model_card() -> dict:
         "baselines": VALIDATION_BASELINES,
         "cv_closed_loop": CV_CLOSED_LOOP,
         "waymo": None,
+        "lidar": None,
     }
+    if lidar_weights() is not None:
+        card["checkpoints"]["nn_lidar"] = _metadata(LIDAR_WEIGHTS)
+        if LIDAR_SUMMARY.is_file():
+            card["lidar"] = json.loads(LIDAR_SUMMARY.read_text(encoding="utf-8"))
     if waymo_weights() is None:
         return card
     card["checkpoints"]["nn_waymo"] = _metadata(WAYMO_WEIGHTS)

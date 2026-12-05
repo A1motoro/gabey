@@ -37,7 +37,7 @@ export function csv(text) {
 // Entity colours are fixed so a system keeps its colour on every slide (validated for CVD).
 export const ENTITY_COLORS = {
   reactive: "#d0561b", cv: "#1f6fd1", nn_waymo: "#00876e", nn: "#a87600", nn_lane: "#a87600",
-  nn_traj: "#7a5a12", nn_ua: "#a87600", nn_waymo_ua: "#005446", cv_p90: "#8fb6ea", ca: "#7a4fd0", ctrv: "#c2378a", oracle: "#4a5562", lr: "#6b7d1a",
+  nn_traj: "#7a5a12", nn_ua: "#a87600", nn_waymo_ua: "#005446", nn_lidar: "#9b2fae", nn_lidar_ua: "#5f1f73", run3: "#c98ad8", cv_p90: "#8fb6ea", ca: "#7a4fd0", ctrv: "#c2378a", oracle: "#4a5562", lr: "#6b7d1a",
   never_brake: "#8c959f",
   "Collision": "#c9302c", "Front collision": "#c9302c", "Hazardous": "#c9302c", both_collision: "#c9302c",
   "Collision avoided": "#1a7f37", "Collision-free": "#1a7f37", tie_safe: "#1a7f37",
@@ -48,12 +48,12 @@ export const ENTITY_COLORS = {
   "Ground truth": "#4a5562", "LiDAR observations": "#00876e",
 };
 const FALLBACK = ["#1f6fd1", "#d0561b", "#00876e", "#a87600", "#7a4fd0", "#c2378a", "#4a5562"];
-const DASHES = { reactive: "7 5", cv: "2 5", oracle: "10 4 2 4", nn: "12 4 2 4", nn_lane: "12 4 2 4", nn_traj: "4 3", nn_waymo_ua: "7 4", cv_p90: "2 5" };
+const DASHES = { reactive: "7 5", cv: "2 5", oracle: "10 4 2 4", nn: "12 4 2 4", nn_lane: "12 4 2 4", nn_traj: "4 3", nn_waymo_ua: "7 4", nn_lidar_ua: "7 4", cv_p90: "2 5" };
 
 export const LABELS = {
   reactive: "Reactive", cv: "CV", ca: "CA", ctrv: "CTRV", oracle: "Oracle",
   never_brake: "No braking", lr: "LR", nn_traj: "NN-Traj", nn_lane: "NN-Lane",
-  nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M", nn_waymo_ua: "NN-UA · Waymo", cv_p90: "CV · worst 10%",
+  nn: "NN · synthetic", nn_ua: "NN-UA · synthetic", nn_waymo: "NN · Waymo 1M", nn_waymo_ua: "NN-UA · Waymo", nn_lidar: "NN · final (LiDAR)", run3: "Run 3 · no WOMD", nn_lidar_ua: "NN-UA · final (LiDAR)", cv_p90: "CV · worst 10%",
   cut_in: "Cut-in", lead_brake: "Lead vehicle braking", crossing: "Crossing", control: "Control",
   dangerous: "Hazardous", benign: "No braking needed", late_contact: "Late contact",
   both: "Both brake", neither: "Neither brakes", predictive_only: "Only prediction brakes",
@@ -143,7 +143,9 @@ export function chart({ title, rows, view = "line", xLabel, yLabel, note, percen
     const height = Math.max(200, Math.round(box.height > 80 ? box.height : Math.min(420, width * .44)));
     const categorical = view === "bar";
     const lineLabels = view === "line" && active.size > 1 && active.size <= 5 && width > 520;
-    const pad = { left: 62, right: lineLabels ? 118 : 18, top: 16, bottom: 54 };
+    // Text is sized in rem so it scales with the slide; pads follow the root font size.
+    const fs = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16, u = fs / 16;
+    const pad = { left: 66 * u, right: lineLabels ? 136 * u : 18 * u, top: 16 * u, bottom: 62 * u };
     const plotW = width - pad.left - pad.right, plotH = height - pad.top - pad.bottom;
     const keys = categorical ? [...new Set(visible.map((row) => row.x))] : null;
     const xs = visible.map((row) => number(row.x));
@@ -173,29 +175,29 @@ export function chart({ title, rows, view = "line", xLabel, yLabel, note, percen
       const y = yPos(value);
       if (y < pad.top - 1 || y > pad.top + plotH + 1) continue;
       svg.append(svgNode("line", { x1: pad.left, y1: y, x2: pad.left + plotW, y2: y, class: value === 0 ? "zero-line" : "grid-line" }));
-      text(pad.left - 10, y + 4, tickText(value, yScale.ticks) + (percent && view !== "heat" ? "%" : ""), { "text-anchor": "end" });
+      text(pad.left - 10 * u, y + 5 * u, tickText(value, yScale.ticks) + (percent && view !== "heat" ? "%" : ""), { "text-anchor": "end" });
     }
     if (categorical) {
       const step = plotW / keys.length;
       keys.forEach((key) => {
         const words = String(t(label(key)));
-        const fits = words.length * 7.5 < step;
-        text(xPos(key), pad.top + plotH + 22, fits ? words : words.slice(0, Math.max(4, Math.floor(step / 7.5) - 1)) + "…",
+        const cw = 8.6 * u, fits = words.length * cw < step;
+        text(xPos(key), pad.top + plotH + 24 * u, fits ? words : words.slice(0, Math.max(4, Math.floor(step / cw) - 1)) + "…",
           { "text-anchor": "middle" });
       });
     } else {
       for (const value of xScale.ticks) {
-        text(xPos(value), pad.top + plotH + 22, xFormat ? xFormat(value) : tickText(value, xScale.ticks), { "text-anchor": "middle" });
+        text(xPos(value), pad.top + plotH + 24 * u, xFormat ? xFormat(value) : tickText(value, xScale.ticks), { "text-anchor": "middle" });
       }
     }
-    text(pad.left + plotW / 2, height - 10, xLabel, { "text-anchor": "middle", class: "axis-title" });
-    text(14, pad.top + plotH / 2, yLabel, {
-      "text-anchor": "middle", class: "axis-title", transform: `rotate(-90 14 ${pad.top + plotH / 2})`,
+    text(pad.left + plotW / 2, height - 10 * u, xLabel, { "text-anchor": "middle", class: "axis-title" });
+    text(16 * u, pad.top + plotH / 2, yLabel, {
+      "text-anchor": "middle", class: "axis-title", transform: `rotate(-90 ${16 * u} ${pad.top + plotH / 2})`,
     });
     for (const ref of refs) {
       const y = yPos(ref.y);
       svg.append(svgNode("line", { x1: pad.left, y1: y, x2: pad.left + plotW, y2: y, class: "ref-line", stroke: ref.color || "#59636e" }));
-      text(pad.left + plotW - 4, y - 6, ref.label, { "text-anchor": "end", class: "ref-text" });
+      text(pad.left + plotW - 4, y - 7 * u, ref.label, { "text-anchor": "end", class: "ref-text" });
     }
     const series = (group) => visible.filter((row) => (row.group || "Results") === group)
       .sort((left, right) => number(left.x) - number(right.x));
@@ -218,7 +220,7 @@ export function chart({ title, rows, view = "line", xLabel, yLabel, note, percen
     }
     // Direct labels at line ends, nudged apart so equal end values stay readable.
     endLabels.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < endLabels.length; i++) endLabels[i].y = Math.max(endLabels[i].y, endLabels[i - 1].y + 16);
+    for (let i = 1; i < endLabels.length; i++) endLabels[i].y = Math.max(endLabels[i].y, endLabels[i - 1].y + 18 * u);
     for (const item of endLabels) {
       svg.append(svgNode("text", { x: item.x, y: item.y, class: "direct-label", fill: color(item.group) }, label(item.group)));
     }

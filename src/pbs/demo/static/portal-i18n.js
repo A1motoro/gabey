@@ -594,6 +594,130 @@ hard brake|急刹
 soft brake|轻刹
 brake|制动
 NN-Waymo-UA|NN-Waymo-UA
+cut-in {cut} s · lane change {lc} s|{cut} s 切入 · 变道 {lc} s
+contact at {t} s|{t} s 发生接触
+brakes at {t} s|{t} s 开始制动
+never brakes|始终未制动
+no contact|无接触
+Reactive {rb}, {rv}; CV {cb}, {cv}.|Reactive {rb}，{rv}；CV {cb}，{cv}。
+CV starts braking {g} s earlier.|CV 提前 {g} s 开始制动。
+Prediction only matters in a narrow band: small gaps and fast cut-ins. There CV alone avoids contact in {ps} cases, Reactive alone in {rs}; {bc} collide either way.|预测只在一个窄带里起作用：车距小、切入快。这里只有 CV 能避免碰撞的有 {ps} 个，只有 Reactive 能避免的有 {rs} 个；{bc} 个无论如何都会碰撞。
+{n} of {total} ({p}) end the same for both systems: most cut-ins never need prediction.|{total} 个中有 {n} 个（{p}）两系统结局相同：大多数切入根本用不上预测。
+At TTC {th} s, hazardous cells that still collide: {parts}. Even the Oracle collides where the gap is too short to stop.|TTC {th} s 时仍然碰撞的危险格比例：{parts}。车距太短时连 Oracle 也刹不住。
+At TTC {th} s, CV cuts collisions from {rc} (Reactive) to {cc}, at the cost of {cf} false brakes. No threshold gets both to zero.|TTC {th} s 时，CV 把碰撞率从 {rc}（Reactive）降到 {cc}，代价是 {cf} 的误刹。没有哪个阈值能让两者同时为零。
+When CV brakes earlier it is by about {m} s, roughly {d} m of extra stopping room at 15 m/s; in most cut-ins both brake at the same moment.|CV 更早制动时大约提前 {m} s，按 15 m/s 相当于多出约 {d} m 的制动距离；多数切入中两者同时制动。
+WOMD · LiDAR tracks|WOMD · LiDAR 轨迹
+Simulator · LiDAR hard cases|仿真器 · LiDAR 难例
+highD · German highway|highD · 德国高速
+WOMD · clean tracks|WOMD · 干净轨迹
+Final model: {n} samples seen through LiDAR|最终模型：{n} 个经 LiDAR 观测的样本
+Real 2D LiDAR ray casting + tracking on three sources; split by scene ({scenes} train scenes, 0 overlap with validation or the 12 frozen test clips).|在三个数据源上做真实 2D LiDAR 光线投射 + 跟踪；按场景划分（训练 {scenes} 个场景，与验证集及 12 个冻结测试片段零重叠）。
+Same network, new data: training on LiDAR-like noise makes the forecast hold up when perception is imperfect.|同一个网络，换了数据：用 LiDAR 式噪声训练，让感知不完美时预测依然可靠。
+Waymo windows · scaling study|Waymo 窗口 · 规模实验
+Waymo scenes|Waymo 场景
+final model samples (LiDAR)|最终模型样本（LiDAR）
+Every 10× more real data still lowers the error, with no plateau yet at 1M windows: {a} m → {b} m.|真实数据每增加 10 倍误差都继续下降，1M 窗口时仍未饱和：{a} m → {b} m。
+highD only (bug: absolute labels)|仅 highD（缺陷：绝对坐标标签）
+fix: displacement labels|修复：改用位移标签
++ simulator LiDAR hard cases|+ 仿真器 LiDAR 难例
+no extra training noise|去掉训练期额外噪声
++ WOMD LiDAR tracks (final)|+ WOMD LiDAR 轨迹（最终）
+Change|改动
+2 s ADE · synthetic|2 s ADE · 合成
+2 s ADE · noisy|2 s ADE · 噪声
+Five training runs to the final model|通往最终模型的五轮训练
+Same network each time; only the data and labels change.|每轮网络相同，只改变数据和标签。
+12 frozen Waymo clips through LiDAR: final model {v} m|12 个冻结 Waymo 片段（LiDAR 观测）：最终模型 {v} m
+2 s ADE (m)|2 s ADE (m)
+Predictor|预测器
+On the same LiDAR-seen clips the final model is {a}% more accurate than CV and {b}% more than the synthetic-trained NN.|在同样经 LiDAR 观测的片段上，最终模型比 CV 准 {a}%，比合成数据训练的 NN 准 {b}%。
+σ scale k|σ 系数 k
+Final|最终
+…but σ is too wide: ~89% of errors fall inside ±1σ (should be 68%)|……但 σ 偏宽：约 89% 的误差落在 ±1σ 内（应为 68%）
+For the final model k = 0.5 was chosen: occluded cut-ins end safely in {a} of runs (k = 0: {b}), for more false brakes on half-hidden neighbours ({c} vs {d}).|最终模型选 k = 0.5：遮挡切入有 {a} 安全结束（k = 0 时 {b}），代价是半遮挡邻车旁误刹更多（{c} 对 {d}）。
+Waymo recorded|Waymo 实录
+Close cut-in|近距离切入
+Adjacent merge|相邻车道并入
+Intersection turn|路口转弯
+LiDAR occlusion|LiDAR 遮挡
+Occluded cut-in|遮挡切入
+Half-hidden neighbour|半遮挡邻车
+Half-hidden car|半遮挡车辆
+Waymo close cut-in|Waymo 近距离切入
+NN-UA · final|NN-UA · 最终
+NN · final|NN · 最终
+NN-UA · Waymo 1M|NN-UA · Waymo 1M
+Model|模型
+Perception|感知输入
+Perfect tracks|完美轨迹
+2D LiDAR|2D LiDAR
+Forecasts|预测轨迹
+LiDAR points|LiDAR 点
+Pause at events|事件处暂停
+LiDAR scenes|LiDAR 场景
+docs/plan3_lidar_nn_summary.json is not in this checkout.|当前检出中没有 docs/plan3_lidar_nn_summary.json。
+Noisy lead brake|噪声前车急刹
+2 s ADE on 12 LiDAR-seen Waymo clips (CV {cv} m)|12 个 LiDAR 观测 Waymo 片段上的 2 s ADE（CV {cv} m）
+occluded cut-ins safe (CV {cv})|遮挡切入安全比例（CV {cv}）
+front hits on noisy lead brake (CV {cv})|噪声前车急刹中的前碰率（CV {cv}）
+Stress tests on LiDAR tracks · 20 seeds each|LiDAR 轨迹压力测试 · 每项 20 个随机种子
+Higher is better. First two: no front or rear collision; last: no phantom braking. Synthetic NN-UA uses k = 1, the final NN-UA k = 0.5.|越高越好。前两项：前后都不碰撞；最后一项：没有幽灵刹车。合成 NN-UA 用 k = 1，最终 NN-UA 用 k = 0.5。
+Stress test|压力测试
+Share of runs|运行占比
+Trained on LiDAR noise, the final model keeps the forecast stable when tracks jitter or vanish behind other cars: occluded cut-ins end safely in {a} of runs, against {b} for CV. Phantom braking next to half-hidden cars is still common ({c}).|用 LiDAR 噪声训练后，轨迹抖动或被遮挡消失时最终模型的预测依然稳定：遮挡切入 {a} 安全结束，CV 为 {b}。但在半遮挡车辆旁的幽灵刹车仍然常见（{c}）。
+1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV. The final model, retrained on LiDAR tracks, reaches {l} m 2 s ADE on 12 LiDAR-seen Waymo clips (CV {cv} m).|1M 个 Waymo 窗口把 4 s ADE 降到 {ade} m，比 CV 低 {gain}%。用 LiDAR 轨迹重训的最终模型，在 12 个 LiDAR 观测的 Waymo 片段上 2 s ADE 为 {l} m（CV {cv} m）。
+Cut phantom braking next to half-hidden cars before relying on the LiDAR pipeline.|依赖 LiDAR 管线之前，先降低半遮挡车辆旁的幽灵刹车。
+Emergency braking when a car cuts in|有车切入时的紧急制动
+252 cut-ins: Reactive vs CV|252 个切入：Reactive 对比 CV
+Full synthetic grid, recorded run|完整合成网格，记录结果
+Earlier braking has a price|提前制动有代价
+Threshold sweep and collision boundary|阈值扫描与碰撞边界
+CV helps, then drifts|CV 有用，但会漂移
+Lead time on synthetic roads, error on real ones|合成道路上的提前量，真实道路上的误差
+Training data|训练数据
+Waymo clean tracks, then LiDAR tracks|先用 Waymo 干净轨迹，再用 LiDAR 轨迹
+The network|网络结构
+Physics anchor + learned correction + σ|物理锚点 + 学习修正 + σ
+How the final model got there|最终模型是怎么来的
+Data scaling and the LiDAR training runs|数据规模与 LiDAR 训练轮次
+Live forecast on real cut-ins|真实切入上的实时预测
+Open loop: models predict, nobody brakes|开环：模型只预测，没有车制动
+From σ to earlier braking|从 σ 到更早制动
+Uncertainty grows the collision footprint|不确定度放大碰撞占位框
+Three cars, one cut-in|三辆车，一次切入
+Live closed loop, L3 staged braking|实时闭环，L3 分级制动
+Better forecast, safer car?|预测更准，车就更安全吗？
+Closed-loop test suites|闭环测试集
+LiDAR and the car behind|LiDAR 与后车
+Perception through occlusion · rear-end risk|穿透遮挡的感知 · 追尾风险
+LiDAR into the predictor|把 LiDAR 接入预测器
+Noise-robust model on LiDAR tracks|基于 LiDAR 轨迹的抗噪声模型
+Results, limits, next steps|结果、局限与下一步
+A residual network trained on real traffic and LiDAR tracks corrects the constant-velocity forecast and reports its uncertainty σ.|残差网络用真实交通和 LiDAR 轨迹训练，修正匀速预测并给出不确定度 σ。
+NN · final (LiDAR-robust)|NN · 最终（抗 LiDAR 噪声）
+parameters · 256 wide, 2 residual blocks · same network for every checkpoint|参数量 · 宽 256，2 个残差块 · 所有权重共用同一网络
+Waymo windows in the scaling study ({scenes} scenes)|规模实验中的 Waymo 窗口（{scenes} 个场景）
+samples for the final model: highD + simulator LiDAR + WOMD LiDAR|最终模型的样本：highD + 仿真器 LiDAR + WOMD LiDAR
+4 s ADE of the 1M Waymo model on {count} held-out windows|1M Waymo 模型在 {count} 个留出窗口上的 4 s ADE
+2 s ADE of the final model on 12 frozen Waymo clips seen through LiDAR (CV {cv} m)|最终模型在 12 个 LiDAR 观测的冻结 Waymo 片段上的 2 s ADE（CV {cv} m）
+Clean recorded tracks: CV {cv} m · Waymo NN {nw} m · final {nl} m|干净实录轨迹：CV {cv} m · Waymo NN {nw} m · 最终 {nl} m
+Mean 3 s error on {n} recorded cut-ins with perfect tracks, never used in training. The final model gives up a little here to stay accurate on noisy LiDAR tracks.|{n} 段完美轨迹真实切入上的 3 s 平均误差，未用于训练。最终模型在这里略有让步，换来在含噪 LiDAR 轨迹上的准确。
+σ every 0.5 s|每 0.5 s 一个 σ
+Recorded Waymo agent · open loop: models only predict; the faded ego does not react|Waymo 实录车辆 · 开环：模型只做预测，半透明的自车不会反应
+Synthetic cut-in · open loop: models only predict; the faded ego does not react|合成切入 · 开环：模型只做预测，半透明的自车不会反应
+Ego · not reacting (open loop)|自车 · 不反应（开环）
+NN-UA · synthetic|NN-UA · 合成
+NN · final (LiDAR)|NN · 最终（LiDAR）
+Run 3 · no WOMD|Run 3 · 无 WOMD
+NN-UA · final (LiDAR)|NN-UA · 最终（LiDAR）
+NN-LiDAR|NN-LiDAR
+NN-LiDAR-UA|NN-LiDAR-UA
+recover|恢复
+hold|保持
+release|松开
+Car behind|后方来车
+Rear-end|追尾
+Behind|后车
 `.trim().split("\n").map((entry) => entry.split("|")));
 
 export function t(message, values = {}) {
