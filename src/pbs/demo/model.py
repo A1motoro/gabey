@@ -15,6 +15,7 @@ import numpy as np
 from pbs.data.scenarios import make_scenario
 from pbs.data.womd import load_clip
 from pbs.prediction.constant import ConstantVelocityPredictor
+from pbs.prediction.ensemble import EnsemblePredictor
 from pbs.prediction.neural import DEFAULT_LANE_WEIGHTS, DEFAULT_TRAJ_WEIGHTS, NeuralPredictor
 from pbs.utils import history_until, path_point
 
@@ -25,6 +26,9 @@ FIXTURES = ROOT / "tests" / "fixtures"
 # Plan 3 final predictor: the same network trained on LiDAR tracks (highD + simulator + WOMD).
 LIDAR_WEIGHTS = Path(DEFAULT_LANE_WEIGHTS).with_name("waymo_nn_lidar.npz")
 LIDAR_SUMMARY = ROOT / "docs" / "plan3_lidar_nn_summary.json"
+# Plan 3 final, accepted ten-member ensemble trained on Waymo and LiDAR windows together (PR #32).
+ENSEMBLE_WEIGHTS = Path(DEFAULT_LANE_WEIGHTS).with_name("plan3_merged_ensemble_h256.npz")
+ENSEMBLE_EVIDENCE = ROOT / "artifacts" / "plan3_merged_validation"
 HORIZON = 30  # The same 3 s horizon as the closed-loop braking decisions.
 
 # Reference values on the same frozen validation set, from docs/waymo_scaling_million_results.md.
@@ -46,6 +50,54 @@ def lidar_weights() -> Path | None:
     return LIDAR_WEIGHTS if LIDAR_WEIGHTS.is_file() else None
 
 
+def ensemble_weights() -> Path | None:
+    return ENSEMBLE_WEIGHTS if ENSEMBLE_WEIGHTS.is_file() else None
+
+
+def _read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def _ensemble_card() -> dict | None:
+    """Recorded acceptance evidence for the merged ensemble; None if it is not checked in."""
+    base = ENSEMBLE_EVIDENCE
+    final = _read_json(base / "open_loop.json")
+    if final is None:
+        return None
+    rounds = [
+        ("50/50", _read_json(base / "baseline" / "open_loop.json")),
+        ("60/40", _read_json(base / "waymo60" / "open_loop.json")),
+        ("75/25", final),
+    ]
+    stress = []
+    summary = base / "exp10" / "exp10_stress_summary.csv"
+    if summary.is_file():
+        with summary.open(encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                stress.append(
+                    {k: (row[k] if k in ("family", "variant") else float(row[k])) for k in row}
+                )
+    return {
+        "open_loop": final,
+        "rounds": [
+            {
+                "label": label,
+                "waymo_ade_2s": r["waymo"]["ade_2s"],
+                "waymo_ade_4s": r["waymo"]["ade_4s"],
+                "waymo_nll": r["waymo"]["nll"],
+                "lidar_ade_2s": r["lidar"]["ade_2s"],
+                "lidar_ade_4s": r["lidar"]["ade_4s"],
+            }
+            for label, r in rounds
+            if r is not None
+        ],
+        "acceptance": _read_json(base / "acceptance.json"),
+        "training": _read_json(base / "training_config.json"),
+        "dataset": _read_json(base / "dataset_manifest.json"),
+        "stress": stress,
+    }
+
+
 def forecast_models():
     """Model key -> factory. The 1M Waymo checkpoint is offered only when it exists."""
     models = {
@@ -57,6 +109,9 @@ def forecast_models():
         models["nn_waymo"] = lambda: NeuralPredictor(
             weights_path=path, use_lane=True, name="nn_waymo"
         )
+    ensemble = ensemble_weights()
+    if ensemble is not None:
+        models["ensemble"] = lambda: EnsemblePredictor(ensemble, use_lane=True, name="ensemble")
     lidar = lidar_weights()
     if lidar is not None:
         models["nn_lidar"] = lambda: NeuralPredictor(
@@ -106,7 +161,10 @@ def model_card() -> dict:
         "cv_closed_loop": CV_CLOSED_LOOP,
         "waymo": None,
         "lidar": None,
+        "ensemble": None,
     }
+    if ensemble_weights() is not None:
+        card["ensemble"] = _ensemble_card()
     if lidar_weights() is not None:
         card["checkpoints"]["nn_lidar"] = _metadata(LIDAR_WEIGHTS)
         if LIDAR_SUMMARY.is_file():
@@ -255,10 +313,16 @@ def open_loop_forecasts(scene_id: str, *, horizon: int = HORIZON) -> dict:
             for name, predictor in predictors.items():
                 mean = np.asarray(predictor.predict(history, horizon, dt), dtype=float)
                 std = getattr(predictor, "latest_std", None)
+                epistemic = getattr(predictor, "latest_epistemic_std", None)
                 errors = np.linalg.norm(mean[: len(truth)] - truth, axis=1)
                 entry["models"][name] = {
                     "mean": mean.round(3).tolist(),
                     "std": None if std is None else np.asarray(std).round(3).tolist(),
+                    **(
+                        {"std_epistemic": np.asarray(epistemic).round(3).tolist()}
+                        if epistemic is not None
+                        else {}
+                    ),
                     "errors": errors.round(3).tolist(),
                     "ade": float(errors.mean()) if len(errors) else None,
                 }

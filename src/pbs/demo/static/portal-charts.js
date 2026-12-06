@@ -37,7 +37,7 @@ export function csv(text) {
 // Entity colours are fixed so a system keeps its colour on every slide (validated for CVD).
 export const ENTITY_COLORS = {
   reactive: "#d0561b", cv: "#1f6fd1", nn_waymo: "#00876e", nn: "#a87600", nn_lane: "#a87600",
-  nn_traj: "#7a5a12", nn_ua: "#a87600", nn_waymo_ua: "#005446", nn_lidar: "#9b2fae", nn_lidar_ua: "#5f1f73", run3: "#c98ad8", cv_p90: "#8fb6ea", ca: "#7a4fd0", ctrv: "#c2378a", oracle: "#4a5562", lr: "#6b7d1a",
+  nn_traj: "#7a5a12", nn_ua: "#a87600", nn_waymo_ua: "#005446", nn_lidar: "#c98ad8", nn_lidar_ua: "#c98ad8", ensemble: "#9b2fae", ensemble_ua: "#5f1f73", ensemble_total: "#b98bc7", run3: "#b3a6bd", cv_p90: "#8fb6ea", ca: "#7a4fd0", ctrv: "#c2378a", oracle: "#4a5562", lr: "#6b7d1a",
   never_brake: "#8c959f",
   "Collision": "#c9302c", "Front collision": "#c9302c", "Hazardous": "#c9302c", both_collision: "#c9302c",
   "Collision avoided": "#1a7f37", "Collision-free": "#1a7f37", tie_safe: "#1a7f37",
@@ -48,12 +48,12 @@ export const ENTITY_COLORS = {
   "Ground truth": "#4a5562", "LiDAR observations": "#00876e",
 };
 const FALLBACK = ["#1f6fd1", "#d0561b", "#00876e", "#a87600", "#7a4fd0", "#c2378a", "#4a5562"];
-const DASHES = { reactive: "7 5", cv: "2 5", oracle: "10 4 2 4", nn: "12 4 2 4", nn_lane: "12 4 2 4", nn_traj: "4 3", nn_waymo_ua: "7 4", nn_lidar_ua: "7 4", cv_p90: "2 5" };
+const DASHES = { reactive: "7 5", cv: "2 5", oracle: "10 4 2 4", nn: "12 4 2 4", nn_lane: "12 4 2 4", nn_traj: "4 3", nn_waymo_ua: "7 4", nn_lidar_ua: "7 4", ensemble_ua: "7 4", cv_p90: "2 5" };
 
 export const LABELS = {
   reactive: "Reactive", cv: "CV", ca: "CA", ctrv: "CTRV", oracle: "Oracle",
   never_brake: "No braking", lr: "LR", nn_traj: "NN-Traj", nn_lane: "NN-Lane",
-  nn: "NN · synthetic", nn_ua: "NN-UA · synthetic", nn_waymo: "NN · Waymo 1M", nn_waymo_ua: "NN-UA · Waymo", nn_lidar: "NN · final (LiDAR)", run3: "Run 3 · no WOMD", nn_lidar_ua: "NN-UA · final (LiDAR)", cv_p90: "CV · worst 10%",
+  nn: "NN · synthetic", nn_ua: "NN-UA · synthetic", nn_waymo: "NN · Waymo 1M", nn_waymo_ua: "NN-UA · Waymo", nn_lidar: "NN · LiDAR (single)", ensemble: "NN · final ensemble", ensemble_ua: "NN-UA · final ensemble", ensemble_total: "NN-UA · ensemble, total σ", run3: "Run 3 · no WOMD", nn_lidar_ua: "NN-UA · LiDAR (single)", cv_p90: "CV · worst 10%",
   cut_in: "Cut-in", lead_brake: "Lead vehicle braking", crossing: "Crossing", control: "Control",
   dangerous: "Hazardous", benign: "No braking needed", late_contact: "Late contact",
   both: "Both brake", neither: "Neither brakes", predictive_only: "Only prediction brakes",
@@ -238,7 +238,7 @@ export function chart({ title, rows, view = "line", xLabel, yLabel, note, percen
         const groupIndex = [...active].indexOf(group) - (active.size - 1) / 2;
         const top = Math.min(y, baseline), h = Math.max(2, Math.abs(baseline - y));
         point = svgNode("path", { ...attrs, d: roundedBar(x + groupIndex * barWidth - barWidth / 2 + 1, top, Math.max(1, barWidth - 2), h, Math.min(4, barWidth / 3)) });
-        if (visible.length <= 18 && barWidth > 16) {
+        if (visible.length <= 18 && barWidth > formatted(row.y).length * 8 * u + 2) {
           svg.append(svgNode("text", { x: x + groupIndex * barWidth, y: top - 6, class: "bar-value", "text-anchor": "middle" }, formatted(row.y)));
         }
       } else if (view === "heat") {

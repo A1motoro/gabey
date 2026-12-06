@@ -11,7 +11,8 @@ from typing import Protocol
 
 import numpy as np
 
-from pbs.demo.model import lidar_weights, waymo_weights
+from pbs.demo.model import ensemble_weights, lidar_weights, waymo_weights
+from pbs.prediction.ensemble import EnsemblePredictor
 from pbs.prediction.neural import NeuralPredictor
 from pbs.risk.assessors import PredictiveAssessor, RiskAssessor, uncertainty_padding
 from pbs.risk.ttc import forecast_headings
@@ -61,9 +62,34 @@ def _lidar_systems():
     }
 
 
+def _ensemble_systems():
+    """Accepted Plan 3 merged ensemble; NN-UA pads with member disagreement (kappa = 1)."""
+    path = ensemble_weights()
+    if path is None:
+        return {}
+
+    def predictor():
+        return EnsemblePredictor(path, use_lane=True, name="ensemble")
+
+    return {
+        "ensemble": lambda: PredictiveAssessor(predictor(), name="ensemble"),
+        "ensemble_ua": lambda: PredictiveAssessor(
+            predictor(),
+            uncertainty_scale=1.0,
+            uncertainty_component="epistemic",
+            name="ensemble_ua",
+        ),
+    }
+
+
 def demo_system_factories():
     factories = SYSTEMS.copy()
-    for name, factory in {**_NEURAL_SYSTEMS, **_waymo_systems(), **_lidar_systems()}.items():
+    for name, factory in {
+        **_NEURAL_SYSTEMS,
+        **_waymo_systems(),
+        **_lidar_systems(),
+        **_ensemble_systems(),
+    }.items():
         factories.setdefault(name, factory)
     return factories
 
@@ -177,6 +203,8 @@ def system_label(name):
         "nn_waymo_ua": "NN-Waymo-UA",
         "nn_lidar": "NN-LiDAR",
         "nn_lidar_ua": "NN-LiDAR-UA",
+        "ensemble": "NN Ensemble",
+        "ensemble_ua": "NN Ensemble-UA",
     }.get(name, name.upper())
 
 

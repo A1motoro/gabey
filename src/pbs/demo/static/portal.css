@@ -712,3 +712,6 @@ body.showcase {
 .sc-chipset button { font-size: .9rem; min-height: 1.95rem; padding: .1rem .7rem; }
 .sc-loop-options { gap: .3rem 1rem; }
 .sc-loop-options .check-field { font-size: .9rem; }
+.showcase .sc-scaling > .sc-stack-col:last-child .plot { height: clamp(8rem, 19vh, 17rem); }
+.showcase .sc-scaling > .sc-stack-col:first-child .plot { height: clamp(14rem, 50vh, 44rem); }
+.sc-scaling .sc-runs td, .sc-scaling .sc-runs th { padding: .2rem .35rem; }

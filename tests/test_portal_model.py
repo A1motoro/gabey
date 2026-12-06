@@ -114,3 +114,17 @@ def test_final_lidar_predictor_is_offered():
     card = model_card()
     assert card["checkpoints"]["nn_lidar"]["n_train"] > 100_000
     assert card["lidar"]["frozen_waymo_12_clips_open_loop_ade_2s"]["run4_highd_sim_womd_n00"] < 0.6
+
+
+def test_final_ensemble_is_the_showcase_model():
+    from pbs.demo.assessors import demo_system_factories
+    from pbs.demo.model import forecast_models, model_card, open_loop_forecasts
+
+    assert "ensemble" in forecast_models()
+    assert {"ensemble", "ensemble_ua"} <= set(demo_system_factories())
+    card = model_card()["ensemble"]
+    assert card["acceptance"]["accepted"] is True
+    assert [r["label"] for r in card["rounds"]] == ["50/50", "60/40", "75/25"]
+    assert any(r["variant"] == "merged_k10" for r in card["stress"])
+    step = open_loop_forecasts("synthetic")["agents"][0]["steps"][10]["models"]["ensemble"]
+    assert len(step["std_epistemic"]) == len(step["std"])

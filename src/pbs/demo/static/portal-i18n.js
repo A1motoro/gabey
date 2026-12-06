@@ -718,6 +718,74 @@ release|松开
 Car behind|后方来车
 Rear-end|追尾
 Behind|后车
+Final ensemble|最终集成模型
+{m} networks on Waymo + LiDAR windows (75/25), fine-tuned {w} + {n} epochs from the previous round|{m} 个网络在 Waymo + LiDAR 窗口上训练（75/25），从上一轮检查点继续微调 {w} + {n} 轮
+Waymo · clean tracks (scene-safe)|Waymo · 干净轨迹（场景隔离）
+WOMD · clean tracks (LiDAR set)|WOMD · 干净轨迹（LiDAR 数据集）
+Final ensemble: {n} training windows|最终集成模型：{n} 个训练窗口
+75% Waymo, 25% LiDAR-domain windows; scenes are kept apart from validation. Ten networks, each with its own seed and bootstrap sample, trained on {gpu}.|75% Waymo、25% LiDAR 域窗口；场景与验证集隔离。十个网络各用独立随机种子和 Bootstrap 采样，在 {gpu} 上训练。
+One model for both worlds: clean recorded traffic and noisy LiDAR tracks.|一个模型同时覆盖两种情况：干净的实录交通与含噪的 LiDAR 轨迹。
+LiDAR single (Run 4)|LiDAR 单模型（Run 4）
+Ensemble {mix}|集成 {mix}
+final|最终
+Waymo 4 s ADE|Waymo 4 s ADE
+LiDAR 2 s ADE|LiDAR 2 s ADE
+LiDAR 4 s ADE|LiDAR 4 s ADE
+From one LiDAR network to the final ensemble|从单个 LiDAR 网络到最终集成模型
+Waymo/LiDAR = training mix. Waymo: {w} frozen windows · LiDAR: {l} validation windows.|Waymo/LiDAR = 训练配比。Waymo：{w} 个固定窗口 · LiDAR：{l} 个验证窗口。
+Frozen Waymo validation, 4 s ADE: final ensemble {v} m|Waymo 固定验证集 4 s ADE：最终集成模型 {v} m
+Dashed line: acceptance gate {g} m. The ensemble passes it and stays as accurate as the LiDAR network on LiDAR tracks.|虚线：验收门槛 {g} m。集成模型通过门槛，且在 LiDAR 轨迹上与 LiDAR 单模型一样准。
+4 s ADE (m)|4 s ADE (m)
+Which σ|使用哪种 σ
+Ten networks each predict a path and their own σ for every 0.1 s.|十个网络每 0.1 s 各自预测一条轨迹和自己的 σ。
+Epistemic σ = how much the ten paths disagree (the model does not know); total σ also adds each network's own σ (traffic is random).|认知 σ = 十条轨迹的分歧（模型不知道）；总 σ 再加上各网络自己的 σ（交通本身随机）。
+NN-UA grows the other car's footprint by 2·min(k·σ, 1.5 m) in each direction, so the swept TTC brakes earlier when σ is large.|NN-UA 在每个方向把他车占位框扩大 2·min(k·σ, 1.5 m)，σ 越大扫掠 TTC 越早触发制动。
+Epistemic σ|认知 σ
+Total σ|总 σ
+epistemic|认知
+total|总
+At 3 s: total σ_lat {tl} m, epistemic σ_lat {el} m. Using {part} σ: footprint {L} × {W} m instead of 4.8 × 2.0 m (k = {k}).|3 s 时：总 σ_lat {tl} m，认知 σ_lat {el} m。使用{part} σ：占位框 {L} × {W} m，而非 4.8 × 2.0 m（k = {k}）。
+LiDAR single|LiDAR 单模型
+Ensemble · total σ|集成 · 总 σ
+Ensemble · disagreement|集成 · 成员分歧
+Braking beside a half-hidden car (no real danger)|半遮挡车辆旁的制动（实际无危险）
+Runs that brake|发生制动的比例
+Padding with member disagreement instead of total σ cuts these phantom brakes from {a} to {b}, with no front collisions in any stress test.|用成员分歧代替总 σ 来放大占位框，幽灵刹车从 {a} 降到 {b}，且所有压力测试都没有前向碰撞。
+NN-UA · final ensemble|NN-UA · 最终集成
+NN · final ensemble|NN · 最终集成
+NN-UA · LiDAR single|NN-UA · LiDAR 单模型
+artifacts/plan3_merged_validation is not in this checkout.|当前检出中没有 artifacts/plan3_merged_validation。
+2 s ADE on {n} LiDAR validation windows (LiDAR single {s} m)|{n} 个 LiDAR 验证窗口上的 2 s ADE（LiDAR 单模型 {s} m）
+phantom brakes beside a half-hidden car (CV {cv})|半遮挡车辆旁的幽灵刹车（CV {cv}）
+Stress tests on LiDAR tracks · 20 runs each|LiDAR 轨迹压力测试 · 每项 20 次
+Higher is better. Half-hidden: no phantom brake. Occluded cut-in: no front or rear collision. Noisy lead brake: no front collision.|越高越好。半遮挡：无幽灵刹车。遮挡切入：前后都不碰撞。噪声前车急刹：无前向碰撞。
+With LiDAR tracks the final ensemble never hits the car ahead and brakes for nothing less often than CV ({a} vs {b}). Its weak spot: after occluded cut-ins the car behind still hits it in {c} of runs (LiDAR single NN-UA: {d}).|在 LiDAR 轨迹上，最终集成模型从未撞上前车，无谓制动也比 CV 少（{a} 对 {b}）。短板：遮挡切入后仍有 {c} 被后车追尾（LiDAR 单模型 NN-UA：{d}）。
+1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV. The final ten-network ensemble, trained on Waymo and LiDAR together, keeps {e} m on Waymo and matches the LiDAR network on LiDAR tracks ({l} m at 2 s).|1M 个 Waymo 窗口把 4 s ADE 降到 {ade} m，比 CV 低 {gain}%。最终的十网络集成模型在 Waymo 与 LiDAR 上联合训练，Waymo 上保持 {e} m，LiDAR 轨迹上与 LiDAR 单模型持平（2 s 为 {l} m）。
+Collision rates on hard cut-ins did not fall with data, and padding with the full σ over-brakes. Padding with ensemble disagreement brakes less often for nothing, but phantom braking is still at the acceptance limit.|困难切入的碰撞率没有随数据量下降，用总 σ 放大占位框会过度制动。改用集成成员分歧后无谓制动减少，但幽灵刹车仍卡在验收上限。
+phantom brakes beside a half-hidden car, final NN-UA (CV {cv})|半遮挡车辆旁的幽灵刹车，最终 NN-UA（CV {cv}）
+front collisions in the three LiDAR stress tests (final NN-UA)|三项 LiDAR 压力测试中的前向碰撞（最终 NN-UA）
+Cut the remaining phantom braking (55%) beside half-hidden cars and the rear-end risk after occluded cut-ins.|降低半遮挡车辆旁剩余的幽灵刹车（55%），以及遮挡切入后的追尾风险。
+Waymo traffic plus LiDAR tracks|Waymo 交通 + LiDAR 轨迹
+Data scaling, then a ten-network ensemble|数据规模，然后是十网络集成
+The final ensemble on LiDAR tracks|LiDAR 轨迹上的最终集成模型
+Trained NN ensemble|训练好的神经网络集成
+Ten residual networks trained on Waymo traffic and LiDAR tracks correct the constant-velocity forecast; where they disagree, the car is less sure.|十个残差网络用 Waymo 交通和 LiDAR 轨迹训练，修正匀速预测；它们意见不一时，车辆就更不确定。
+NN · LiDAR-trained (single)|NN · LiDAR 训练（单模型）
+NN · final ensemble (10 networks)|NN · 最终集成（10 个网络）
+NN · LiDAR|NN · LiDAR
+parameters per network · 256 wide, 2 residual blocks · every checkpoint uses it|每个网络的参数量 · 宽 256，2 个残差块 · 所有权重共用此结构
+networks in the final ensemble, trained on {n} windows (75% Waymo, 25% LiDAR)|最终集成中的网络数，训练窗口 {n} 个（75% Waymo，25% LiDAR）
+4 s ADE of the final ensemble on {n} frozen Waymo windows (CV {cv} m)|最终集成在 {n} 个 Waymo 固定窗口上的 4 s ADE（CV {cv} m）
+2 s ADE of the final ensemble on {n} LiDAR validation windows|最终集成在 {n} 个 LiDAR 验证窗口上的 2 s ADE
+per network forward pass in pure NumPy · final ensemble trained on {gpu}|每个网络纯 NumPy 前向一次的耗时 · 最终集成在 {gpu} 上训练
+Clean recorded tracks: CV {cv} m · LiDAR single {nl} m · final ensemble {ne} m|干净实录轨迹：CV {cv} m · LiDAR 单模型 {nl} m · 最终集成 {ne} m
+Mean 3 s error on {n} recorded cut-ins with perfect tracks, never used in training. Training on Waymo and LiDAR together brings the ensemble close to the Waymo-only model ({nw} m).|{n} 段完美轨迹真实切入上的 3 s 平均误差，未用于训练。Waymo 与 LiDAR 联合训练让集成模型接近纯 Waymo 模型（{nw} m）。
+NN · LiDAR (single)|NN · LiDAR（单模型）
+NN-UA · ensemble, total σ|NN-UA · 集成，总 σ
+NN-UA · LiDAR (single)|NN-UA · LiDAR（单模型）
+NN Ensemble|NN 集成
+NN Ensemble-UA|NN 集成-UA
+front + rear|前 + 后
 `.trim().split("\n").map((entry) => entry.split("|")));
 
 export function t(message, values = {}) {

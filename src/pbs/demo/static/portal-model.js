@@ -5,12 +5,12 @@ import { ENTITY_COLORS, chart, element, fmt, label } from "./portal-charts.js";
 import { car, context, forecast, road, scaleBar, sigma, view } from "./portal-road.js";
 
 const MODEL_LABELS = {
-  cv: "Constant velocity (CV)", nn: "NN · synthetic-trained", nn_waymo: "NN · Waymo 1M-trained", nn_lidar: "NN · final (LiDAR-robust)",
+  cv: "Constant velocity (CV)", nn: "NN · synthetic-trained", nn_waymo: "NN · Waymo 1M-trained", nn_lidar: "NN · LiDAR-trained (single)", ensemble: "NN · final ensemble (10 networks)",
 };
-const SHORT = { cv: "CV", nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M", nn_lidar: "NN · final" };
-export const ROAD_COLORS = { cv: "#4f95ff", nn: "#f0b23c", nn_waymo: "#2fd3a8", nn_lidar: "#e08cf5" };
-const DASH = { cv: [2, 6], nn: [12, 5, 2, 5], nn_waymo: [], nn_lidar: [] };
-const ORDER = ["cv", "nn", "nn_waymo", "nn_lidar"];
+const SHORT = { cv: "CV", nn: "NN · synthetic", nn_waymo: "NN · Waymo 1M", nn_lidar: "NN · LiDAR", ensemble: "NN · final" };
+export const ROAD_COLORS = { cv: "#4f95ff", nn: "#f0b23c", nn_waymo: "#2fd3a8", nn_lidar: "#f6c8ff", ensemble: "#e08cf5" };
+const DASH = { cv: [2, 6], nn: [12, 5, 2, 5], nn_waymo: [], nn_lidar: [8, 5], ensemble: [] };
+const ORDER = ["cv", "nn", "nn_waymo", "nn_lidar", "ensemble"];
 
 let cardRequest;
 export function modelCard() {
@@ -74,22 +74,21 @@ export function modelSlide() {
       chartSlot.replaceChildren(element("p", { className: "empty panel", text: "The recorded Waymo scaling study (artifacts/waymo_scaling_million) is not in this checkout." }));
       return;
     }
-    const top = w.scaling.at(-1), lidar = card.lidar, final = card.checkpoints.nn_lidar;
+    const top = w.scaling.at(-1), E = card.ensemble;
     facts.replaceChildren(
-      fact(ck.n_params.toLocaleString(), "parameters · 256 wide, 2 residual blocks · same network for every checkpoint"),
+      fact(ck.n_params.toLocaleString(), "parameters per network · 256 wide, 2 residual blocks · every checkpoint uses it"),
+      ...(E ? [fact(String(E.training.members), t("networks in the final ensemble, trained on {n} windows (75% Waymo, 25% LiDAR)", { n: E.training.n_train.toLocaleString() }))] : []),
       fact(nLabel(w.selected.n_train), t("Waymo windows in the scaling study ({scenes} scenes)", { scenes: top.scene_count.toLocaleString() })),
-      ...(final ? [fact(final.n_train.toLocaleString(), "samples for the final model: highD + simulator LiDAR + WOMD LiDAR")] : []),
-      fact(`${fmt(w.selected.validation_ade_4s, 2)} m`, t("4 s ADE of the 1M Waymo model on {count} held-out windows", { count: w.validation_windows.toLocaleString() })),
-      ...(lidar ? [fact(`${fmt(lidar.frozen_waymo_12_clips_open_loop_ade_2s.run4_highd_sim_womd_n00, 3)} m`, t("2 s ADE of the final model on 12 frozen Waymo clips seen through LiDAR (CV {cv} m)", {
-        cv: fmt(lidar.frozen_waymo_12_clips_open_loop_ade_2s.cv, 3) }))] : []),
-      fact(`${fmt(top.mlp_latency_ms.mean, 2)} ms`, t("per forward pass in pure NumPy · trained on {gpu}", { gpu: ck.gpu_name || "GPU" })),
+      ...(E ? [fact(`${fmt(E.open_loop.waymo.ade_4s, 2)} m`, t("4 s ADE of the final ensemble on {n} frozen Waymo windows (CV {cv} m)", { n: E.open_loop.waymo.n.toLocaleString(), cv: fmt(card.baselines.cv_ade_4s, 2) }))] : []),
+      ...(E ? [fact(`${fmt(E.open_loop.lidar.ade_2s, 2)} m`, t("2 s ADE of the final ensemble on {n} LiDAR validation windows", { n: E.open_loop.lidar.n.toLocaleString() }))] : []),
+      fact(`${fmt(top.mlp_latency_ms.mean, 2)} ms`, t("per network forward pass in pure NumPy · final ensemble trained on {gpu}", { gpu: E?.training.gpu || ck.gpu_name || "GPU" })),
     );
-    const fx = card.fixtures, models = ["cv", "nn_waymo", "nn_lidar"].filter((m) => fx.mean_ade[m] != null);
+    const fx = card.fixtures, models = ["cv", "nn_waymo", "nn_lidar", "ensemble"].filter((m) => fx.mean_ade[m] != null);
     chartSlot.replaceChildren(chart({
-      title: t("Clean recorded tracks: CV {cv} m · Waymo NN {nw} m · final {nl} m", {
-        cv: fmt(fx.mean_ade.cv, 2), nw: fmt(fx.mean_ade.nn_waymo, 2), nl: fmt(fx.mean_ade.nn_lidar, 2),
+      title: t("Clean recorded tracks: CV {cv} m · LiDAR single {nl} m · final ensemble {ne} m", {
+        cv: fmt(fx.mean_ade.cv, 2), nl: fmt(fx.mean_ade.nn_lidar, 2), ne: fmt(fx.mean_ade.ensemble, 2),
       }),
-      note: t("Mean 3 s error on {n} recorded cut-ins with perfect tracks, never used in training. The final model gives up a little here to stay accurate on noisy LiDAR tracks.", { n: fx.clips.length }),
+      note: t("Mean 3 s error on {n} recorded cut-ins with perfect tracks, never used in training. Training on Waymo and LiDAR together brings the ensemble close to the Waymo-only model ({nw} m).", { n: fx.clips.length, nw: fmt(fx.mean_ade.nn_waymo, 2) }),
       view: "bar", xLabel: "Recorded Waymo cut-in", yLabel: "Mean 3 s ADE (m)",
       rows: fx.clips.flatMap((clip, i) => models.map((m) => ({
         x: t("Clip {n}", { n: i + 1 }), y: clip.ade[m], group: m,
@@ -139,7 +138,7 @@ function lookahead(container, step, models, shown, maxErr, dt) {
 
 /** Slide: replay a Waymo or synthetic cut-in and run every forecaster at each 0.1 s step. */
 export function forecastSlide() {
-  const S = { data: null, agent: null, i: 0, f: 0, playing: false, shown: { cv: true, nn: false, nn_waymo: true, nn_lidar: true }, maxAde: 1, maxErr: 3, cam: null };
+  const S = { data: null, agent: null, i: 0, f: 0, playing: false, shown: { cv: true, nn: false, nn_waymo: true, nn_lidar: false, ensemble: true }, maxAde: 1, maxErr: 3, cam: null };
   const scene = element("select", { "aria-label": "Forecast scene" });
   const sigmaToggle = element("input", { type: "checkbox", checked: "" });
   const canvas = element("canvas", { className: "forecast-canvas", "aria-label": "Overhead view: observed history, the true future and each model's forecast" });
@@ -234,7 +233,7 @@ export function forecastSlide() {
     slider.value = String(S.i);
     clock.textContent = `${fmt(step.t + S.f * S.data.dt, 1)} / ${fmt(S.agent.steps.at(-1).t, 1)} s`;
     timeNote.textContent = t("t = {time} s · {truth} s of truth", { time: fmt(step.t, 1), truth: fmt(step.truth.length * S.data.dt, 1) });
-    const models = ORDER.filter((m) => S.data.models.includes(m));
+    const models = ORDER.filter((m) => S.data.models.includes(m) && S.shown[m]);
     bars(nowBars, models.map((m) => ({ label: label(m), value: step.models[m].ade, color: ENTITY_COLORS[m] })), S.maxAde);
     lookahead(curve, step, models, S.shown, S.maxErr, S.data.dt);
     draw();
@@ -276,7 +275,7 @@ export function forecastSlide() {
           sigma(c, v, mean[k], std[k], dir, ROAD_COLORS[m]);
         }
       }
-      forecast(c, v, origin, mean, ROAD_COLORS[m], { dash: DASH[m], width: m === "nn_lidar" ? 3.8 : 3 });
+      forecast(c, v, origin, mean, ROAD_COLORS[m], { dash: DASH[m], width: m === "ensemble" ? 3.8 : 3 });
     }
     // Open loop: the ego never reacts here, so it is drawn as a faded ghost to avoid implying it brakes.
     c.save(); c.globalAlpha = 0.3;
@@ -325,7 +324,7 @@ export function forecastSlide() {
     scene.value = (preferred || entries[0])[0];
     const fx = card.fixtures;
     if (fx?.clips.length) {
-      const models = ORDER.filter((m) => m in fx.mean_ade);
+      const models = ORDER.filter((m) => m in fx.mean_ade && m !== "nn");
       bars(allBars, models.map((m) => ({ label: label(m), value: fx.mean_ade[m], color: ENTITY_COLORS[m] })),
         Math.max(...Object.values(fx.mean_ade)) * 1.1);
       allNote.textContent = t("Lowest error per clip: {wins} · {count} clips", {
@@ -358,8 +357,8 @@ export function heroCanvas() {
       const heading = Math.atan2(lat(time + 0.05) - lat(time), 0.525);
       const pts = Array.from({ length: 30 }, (_, k) => [22 + 10.5 * (time + (k + 1) * 0.1), lat(time + (k + 1) * 0.1)]);
       if (time > 0.4) {
-        for (const i of [9, 19, 29]) sigma(c, v, pts[i], [0.25 + i * 0.025, 0.12 + i * 0.012], heading, ROAD_COLORS.nn_lidar);
-        forecast(c, v, [ax, ay], pts, ROAD_COLORS.nn_lidar, { width: 3.2, dot: 4.5 });
+        for (const i of [9, 19, 29]) sigma(c, v, pts[i], [0.25 + i * 0.025, 0.12 + i * 0.012], heading, ROAD_COLORS.ensemble);
+        forecast(c, v, [ax, ay], pts, ROAD_COLORS.ensemble, { width: 3.2, dot: 4.5 });
       }
       car(c, v, ax, ay, heading, { color: "#8a96a2", label: t("Cut-in") });
       car(c, v, egoX, 0, 0, { color: "#2f6f9c", label: t("Ego"),
