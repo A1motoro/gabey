@@ -1,5 +1,13 @@
 # gabey — Predictive Braking Simulator
 
+## Plan3 队友联合训练数据
+
+在仓库根目录运行 `python scripts/download_plan3_handoff.py`，
+即可从 [GitHub Release](https://github.com/A1motoro/gabey/releases/tag/plan3-waymo-handoff-2026-12-04)
+下载并校验约 613MB 的 Waymo 交接包。包含 994,127 个训练窗口及原固定验证集 2,218 个窗口，
+已排除与 LiDAR 验证集重叠的 90 个场景。两份 LiDAR 数据由本分支提供。
+下载后按 [队友交接说明](PLAN3_HANDOFF.md) 使用新的输出目录启动；无需另传原始数据或 SDK 登录资料。
+
 > 给定周围车辆的历史轨迹，预测它们的未来运动，估计 **time-to-collision (TTC)** 并决定是否刹车；通过参数化场景的批量仿真，找出该 AEB 系统的 **failure boundary**。
 
 ## 课程与团队
@@ -115,6 +123,10 @@ predictor = EnsemblePredictor("src/pbs/prediction/weights/deep_ensemble_h256.npz
 安全表现，LiDAR 半遮挡误刹仍存在。服务器/本机完整预测平均 0.842/1.581ms，未达 0.5ms 目标。
 训练与接口见 [执行文档](docs/idea2_deep_ensemble.md)，结果、原始证据位置与限制见
 [正式验证报告](docs/idea2_validation.md)。
+
+### 合并训练：Waymo 百万窗口 + 激光雷达 + 十成员集成
+
+用场景隔离的 Waymo 与 Run 4 LiDAR 窗口训练十成员集成。75/25 微调版在学校 RTX 5090 通过验收。Waymo 4 秒 ADE 为 1.2194 m，均值版和成员分歧版的半遮挡误刹率各为 55%，三类压力场景的前向碰撞均为 0。权重加载、复现和原始证据见 [Plan 3 验证报告](docs/plan3_merged_ensemble_validation.md) 和 [训练与验收指南](docs/plan3_merged_ensemble_guide.md)。
 
 ### 可选扩展：2D 激光雷达感知
 

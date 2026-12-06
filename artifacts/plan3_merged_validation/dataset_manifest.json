@@ -1,0 +1,24 @@
+{
+  "seed": 20261201,
+  "waymo_train": "data/plan3_waymo_handoff/waymo_train_scene_safe.npz",
+  "waymo_val": "data/plan3_waymo_handoff/frozen_validation.npz",
+  "lidar_train": "data/plan3_run4/run4_highd_sim_womd_train.npz",
+  "lidar_val": "data/plan3_run4/run4_highd_sim_womd_val.npz",
+  "input_sha256": {
+    "waymo_train": "31b846b0ad633d3fcbe1759c2326efc8aaf8fecd13178f7c2041f0572a844720",
+    "waymo_val": "0285fadf5e360c6425117f33f1985ddffd57c9fa28643dd985fe5e216fd5527e",
+    "lidar_train": "9eb3bea4048122b7de7c3ea32b46e31cb9ee9d2edfa5e85a1971133cd2d156e6",
+    "lidar_val": "082faf7f723809fd5822e1a67235956632075312d870b7d333aa42d6ebe05e43"
+  },
+  "requested_waymo_train": 464616,
+  "waymo_train_count": 994127,
+  "waymo_val_count": 2218,
+  "lidar_train_count": 154872,
+  "lidar_val_count": 39957,
+  "per_source_train": null,
+  "sampled_waymo_train": 464616,
+  "sampled_lidar_train": 154872,
+  "per_source_val": 2218,
+  "train_count": 619488,
+  "val_count": 4436
+}

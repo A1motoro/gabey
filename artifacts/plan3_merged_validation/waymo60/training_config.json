@@ -1,0 +1,16 @@
+{
+  "members": 10,
+  "seed": 20261201,
+  "device": "cuda",
+  "epochs_warmup": 25,
+  "epochs_nll": 35,
+  "batch_size": 256,
+  "data_source": "explicit_npz_external_split",
+  "train_sha256": "cc2bf451c58f2fbdcda3360e87f432c8fe83cb66b4b9db032b4780a8782dd335",
+  "val_sha256": "71831ccf833c43ff48a73ed34d28e595ab6036c510a51bd21c44768533387f27",
+  "n_train": 387180,
+  "n_val": 4436,
+  "architecture": "PhysicsAnchoredResMLP(D=80,h256,blocks=2,H=40,dt=0.1)",
+  "torch": "2.8.0+cu128",
+  "gpu": "NVIDIA GeForce RTX 5090"
+}

@@ -51,3 +51,26 @@ def test_rejected_restart_preserves_evidence(tmp_path, resume):
     )
     assert (out / "validation.npz").read_bytes() == prior_bytes
     assert (out / "training_config.json").read_text() == '{"prior_run": true}'
+
+
+def test_member_npz_round_trip_is_exact_and_rejects_bad_weights(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "experiments"))
+    from train_waymo_neural import PhysicsAnchoredResMLP
+
+    original = PhysicsAnchoredResMLP(80, 16)
+    path = tmp_path / "member.npz"
+    original.export_npz(path, use_lane=True)
+    reloaded = PhysicsAnchoredResMLP(80, 16)
+    reloaded.load_npz(path, use_lane=True)
+    for name, param in original.state_dict().items():
+        assert torch.equal(reloaded.state_dict()[name], param), name
+
+    arrays = original.state_as_numpy_dict(use_lane=True)
+    arrays["in_w"] = np.ones_like(arrays["in_w"])
+    arrays["b2_b2"][0] = np.nan
+    np.savez(path, **arrays)
+    with pytest.raises(ValueError, match="Invalid model parameter b2_b2"):
+        reloaded.load_npz(path, use_lane=True)
+    assert torch.equal(reloaded.in_fc.weight, original.in_fc.weight)

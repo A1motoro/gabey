@@ -146,8 +146,8 @@ class PhysicsAnchoredResMLP(nn.Module):
         )
         return mean_local, std_local
 
-    def state_as_numpy_dict(self, *, use_lane: bool) -> dict[str, np.ndarray]:
-        arrays: dict[str, np.ndarray] = {
+    def _npz_metadata(self, *, use_lane: bool) -> dict:
+        return {
             "schema_version": np.int32(SCHEMA_VERSION),
             "use_lane": np.int32(1 if use_lane else 0),
             "input_dim": np.int32(self.input_dim),
@@ -159,23 +159,58 @@ class PhysicsAnchoredResMLP(nn.Module):
             "sigma_min": np.float64(self.sigma_min),
             "sigma_max": np.float64(self.sigma_max),
             "ln_eps": np.float64(LN_EPS),
-            "in_w": self.in_fc.weight.detach().cpu().numpy().astype(np.float32),
-            "in_b": self.in_fc.bias.detach().cpu().numpy().astype(np.float32),
-            "in_ln_w": self.in_ln.weight.detach().cpu().numpy().astype(np.float32),
-            "in_ln_b": self.in_ln.bias.detach().cpu().numpy().astype(np.float32),
-            "mean_w": self.mean_head.weight.detach().cpu().numpy().astype(np.float32),
-            "mean_b": self.mean_head.bias.detach().cpu().numpy().astype(np.float32),
-            "std_w": self.std_head.weight.detach().cpu().numpy().astype(np.float32),
-            "std_b": self.std_head.bias.detach().cpu().numpy().astype(np.float32),
+        }
+
+    def _npz_parameters(self) -> dict[str, torch.Tensor]:
+        params = {
+            "in_w": self.in_fc.weight,
+            "in_b": self.in_fc.bias,
+            "in_ln_w": self.in_ln.weight,
+            "in_ln_b": self.in_ln.bias,
+            "mean_w": self.mean_head.weight,
+            "mean_b": self.mean_head.bias,
+            "std_w": self.std_head.weight,
+            "std_b": self.std_head.bias,
         }
         for idx, blk in enumerate(self.blocks, start=1):
-            arrays[f"b{idx}_w1"] = blk["fc1"].weight.detach().cpu().numpy().astype(np.float32)
-            arrays[f"b{idx}_b1"] = blk["fc1"].bias.detach().cpu().numpy().astype(np.float32)
-            arrays[f"b{idx}_ln_w"] = blk["ln"].weight.detach().cpu().numpy().astype(np.float32)
-            arrays[f"b{idx}_ln_b"] = blk["ln"].bias.detach().cpu().numpy().astype(np.float32)
-            arrays[f"b{idx}_w2"] = blk["fc2"].weight.detach().cpu().numpy().astype(np.float32)
-            arrays[f"b{idx}_b2"] = blk["fc2"].bias.detach().cpu().numpy().astype(np.float32)
-        return arrays
+            params[f"b{idx}_w1"] = blk["fc1"].weight
+            params[f"b{idx}_b1"] = blk["fc1"].bias
+            params[f"b{idx}_ln_w"] = blk["ln"].weight
+            params[f"b{idx}_ln_b"] = blk["ln"].bias
+            params[f"b{idx}_w2"] = blk["fc2"].weight
+            params[f"b{idx}_b2"] = blk["fc2"].bias
+        return params
+
+    def state_as_numpy_dict(self, *, use_lane: bool) -> dict[str, np.ndarray]:
+        return {
+            **self._npz_metadata(use_lane=use_lane),
+            **{
+                key: value.detach().cpu().numpy().astype(np.float32)
+                for key, value in self._npz_parameters().items()
+            },
+        }
+
+    @torch.no_grad()
+    def load_npz(self, path: Path, *, use_lane: bool) -> None:
+        """Load model parameters for fine-tuning with a fresh optimizer."""
+        params = self._npz_parameters()
+        arrays = {}
+        with np.load(path, allow_pickle=False) as source:
+            for key, expected in self._npz_metadata(use_lane=use_lane).items():
+                raw = source[key]
+                if raw.shape != () or raw.dtype != expected.dtype or raw.item() != expected:
+                    raise ValueError(f"Incompatible model metadata {key}: {path}")
+            for key, param in params.items():
+                raw = source[key]
+                if (
+                    raw.dtype != np.float32
+                    or raw.shape != param.shape
+                    or not np.isfinite(raw).all()
+                ):
+                    raise ValueError(f"Invalid model parameter {key}: {path}")
+                arrays[key] = torch.from_numpy(raw)
+        for key, param in params.items():
+            param.copy_(arrays[key])
 
     def export_npz(self, path: Path, *, use_lane: bool, metadata: dict | None = None) -> None:
         arrays = self.state_as_numpy_dict(use_lane=use_lane)
@@ -791,6 +826,7 @@ def train_and_verify_one(
     batching: str = "dataloader",
     checkpoint_each_epoch: bool = False,
     resume_training: bool = False,
+    initial_weights: Path | None = None,
 ) -> dict:
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -805,7 +841,10 @@ def train_and_verify_one(
         dt=MODEL_DT,
         sigma_min=SIGMA_MIN,
         sigma_max=SIGMA_MAX,
-    ).to(device)
+    )
+    if initial_weights is not None:
+        model.load_npz(initial_weights, use_lane=use_lane)
+    model.to(device)
     n_params = int(sum(p.numel() for p in model.parameters()))
 
     step_weights = torch.ones(MODEL_HORIZON, dtype=torch.float32, device=device)
@@ -848,6 +887,10 @@ def train_and_verify_one(
             train_digest=_dataset_digest(train_data),
             val_digest=_dataset_digest(val_data),
         )
+        if initial_weights is not None:
+            checkpoint_config["initial_weights_sha256"] = hashlib.sha256(
+                initial_weights.read_bytes()
+            ).hexdigest()
     if resume_training and training_checkpoint.is_file():
         # This is our local optimizer checkpoint, never an external model file.
         saved = torch.load(training_checkpoint, map_location="cpu", weights_only=False)

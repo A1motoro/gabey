@@ -149,6 +149,7 @@ class PredictiveAssessor(RiskAssessor):
         predictor: Predictor,
         *,
         uncertainty_scale: float = 0.0,
+        uncertainty_component: str = "total",
         name: str | None = None,
     ):
         if _is_bool(uncertainty_scale):
@@ -159,8 +160,11 @@ class PredictiveAssessor(RiskAssessor):
             raise ValueError("uncertainty_scale must be finite and non-negative") from exc
         if not np.isfinite(scale) or scale < 0.0:
             raise ValueError("uncertainty_scale must be finite and non-negative")
+        if uncertainty_component not in ("total", "epistemic"):
+            raise ValueError("uncertainty_component must be 'total' or 'epistemic'")
         self.predictor = predictor
         self.uncertainty_scale = scale
+        self.uncertainty_component = uncertainty_component
         self.name = predictor.name if name is None else str(name)
 
     def bind(self, scenario: Scenario) -> None:
@@ -175,14 +179,19 @@ class PredictiveAssessor(RiskAssessor):
     ) -> tuple[np.ndarray | float, np.ndarray | float]:
         if self.uncertainty_scale <= 0.0 or ctx.horizon == 0:
             return 0.0, 0.0
-        raw_std = getattr(self.predictor, "latest_std", None)
+        std_attr = (
+            "latest_epistemic_std" if self.uncertainty_component == "epistemic" else "latest_std"
+        )
+        raw_std = getattr(self.predictor, std_attr, None)
         if raw_std is None:
+            if self.uncertainty_component == "epistemic":
+                raise ValueError("epistemic uncertainty requires predictor.latest_epistemic_std")
             return 0.0, 0.0
         std = np.asarray(raw_std, dtype=float)
         if std.shape != (ctx.horizon + extra, 2):
-            raise ValueError("predictor.latest_std must have shape (horizon, 2)")
+            raise ValueError(f"predictor.{std_attr} must have shape (horizon, 2)")
         if not np.isfinite(std).all() or np.any(std < 0.0):
-            raise ValueError("predictor.latest_std must be finite and non-negative")
+            raise ValueError(f"predictor.{std_attr} must be finite and non-negative")
         if extra:
             assert times is not None and query is not None
             std_padded = np.vstack((std[0:1], std))

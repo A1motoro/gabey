@@ -1,0 +1,24 @@
+{
+  "weights": "/ai/gabey-plan3-pr-e004ff8/outputs/merged_ensemble_waymo60/run/deep_ensemble_h256.npz",
+  "weights_sha256": "0692af215876eb2ec52fe0e47e97574830a38cb9f249ec187c27f23a67556283",
+  "member_count": 10,
+  "waymo": {
+    "n": 2218,
+    "ade_2s": 0.3525342519249939,
+    "ade_4s": 1.249706822864255,
+    "nll": 0.9135867601362987,
+    "identity_gap": 1.7763568394002505e-15,
+    "validation_sha256": "0285fadf5e360c6425117f33f1985ddffd57c9fa28643dd985fe5e216fd5527e"
+  },
+  "lidar": {
+    "n": 39957,
+    "ade_2s": 0.6124449680252134,
+    "ade_4s": 1.6051379700852466,
+    "nll": 1.94556631523583,
+    "identity_gap": 1.7763568394002505e-15,
+    "validation_sha256": "082faf7f723809fd5822e1a67235956632075312d870b7d333aa42d6ebe05e43"
+  },
+  "waymo_ade4_limit": 1.23459,
+  "waymo_ade4_gate": false,
+  "identity_gate": true
+}
