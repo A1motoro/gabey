@@ -23,15 +23,15 @@ const slides = [
   { key: "landscape", chapter: "Baseline", custom: landscapeSlide, title: "252 cut-ins: Reactive vs CV", subtitle: "Full synthetic grid, recorded run" },
   { key: "trade-off", chapter: "Baseline", custom: tradeoffSlide, title: "Earlier braking has a price", subtitle: "Threshold sweep and collision boundary" },
   { key: "lead-time", chapter: "Baseline", custom: leadSlide, title: "CV helps, then drifts", subtitle: "Lead time on synthetic roads, error on real ones" },
-  { key: "data", chapter: "Neural network", custom: pipelineSlide, title: "Training data", subtitle: "Waymo clean tracks, then LiDAR tracks" },
+  { key: "data", chapter: "Neural network", custom: pipelineSlide, title: "Training data", subtitle: "Waymo traffic plus LiDAR tracks" },
   { key: "model", chapter: "Neural network", custom: modelSlide, title: "The network", subtitle: "Physics anchor + learned correction + σ" },
-  { key: "scaling", chapter: "Neural network", custom: scalingSlide, title: "How the final model got there", subtitle: "Data scaling and the LiDAR training runs" },
+  { key: "scaling", chapter: "Neural network", custom: scalingSlide, title: "How the final model got there", subtitle: "Data scaling, then a ten-network ensemble" },
   { key: "forecast", chapter: "Neural network", custom: forecastSlide, title: "Live forecast on real cut-ins", subtitle: "Open loop: models predict, nobody brakes" },
   { key: "sigma", chapter: "Neural network", custom: sigmaSlide, title: "From σ to earlier braking", subtitle: "Uncertainty grows the collision footprint" },
   { key: "closed-loop", chapter: "Closed loop", custom: loopSlide, title: "Three cars, one cut-in", subtitle: "Live closed loop, L3 staged braking" },
   { key: "test-sets", chapter: "Closed loop", custom: testsetSlide, title: "Better forecast, safer car?", subtitle: "Closed-loop test suites" },
   { key: "extensions", chapter: "Extensions", custom: extensionsSlide, title: "LiDAR and the car behind", subtitle: "Perception through occlusion · rear-end risk" },
-  { key: "lidar-nn", chapter: "Extensions", custom: lidarNNSlide, title: "LiDAR into the predictor", subtitle: "Noise-robust model on LiDAR tracks" },
+  { key: "lidar-nn", chapter: "Extensions", custom: lidarNNSlide, title: "LiDAR into the predictor", subtitle: "The final ensemble on LiDAR tracks" },
   { key: "conclusion", chapter: "Wrap-up", custom: conclusionSlide, title: "What we learned", subtitle: "Results, limits, next steps" },
 ];
 const highlights = [
@@ -361,7 +361,7 @@ function intro() {
     element("div", { className: "mechanisms" }, [
       ["reactive", "Reactive", "Estimates time to collision from the current longitudinal gap and relative speed of vehicles already in the ego lane."],
       ["cv", "Predictive", "Forecasts nearby vehicles' motion in two dimensions and checks whether a cut-in will cross the ego vehicle's path."],
-      ["nn_lidar", "Trained NN", "A residual network trained on real traffic and LiDAR tracks corrects the constant-velocity forecast and reports its uncertainty σ."],
+      ["ensemble", "Trained NN ensemble", "Ten residual networks trained on Waymo traffic and LiDAR tracks correct the constant-velocity forecast; where they disagree, the car is less sure."],
       ["oracle", "Oracle", "Uses the simulated future trajectory to benchmark how many collisions could be avoided with perfect foresight."],
     ].map(([key, name, text]) => element("article", { className: "panel mechanism", "data-system": key }, [
       element("h3", { text: name }), element("p", { text }),

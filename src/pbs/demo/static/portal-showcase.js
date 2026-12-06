@@ -331,6 +331,10 @@ export function pipelineSlide() {
         warm: w.protocol.epochs_warmup, nll: w.protocol.epochs_nll, batch: w.protocol.batch_size, seeds: w.protocol.seeds.join(" / "),
       })],
     ];
+    if (card.ensemble) {
+      const tr = card.ensemble.training;
+      steps.push(["6", "Final ensemble", t("{m} networks on Waymo + LiDAR windows (75/25), fine-tuned {w} + {n} epochs from the previous round", { m: tr.members, w: tr.epochs_warmup, n: tr.epochs_nll })]);
+    }
     const flow = element("ol", { className: "sc-flow" }, steps.map(([n, title, text]) =>
       element("li", {}, [element("span", { text: n }), element("strong", { text: title }), element("p", { text })])));
     // One training window on a timeline.
@@ -345,22 +349,23 @@ export function pipelineSlide() {
         element("span", { className: "fut", text: "target · 4 s future (x, y) every 0.1 s" }),
       ]),
     ]);
-    const L = card.lidar?.dataset_run4;
+    const L = card.lidar?.dataset_run4, E = card.ensemble;
     let mix = null;
-    if (L) {
+    if (L && E) {
       const sim = Object.values(L.simulator_by_kind_train).reduce((x, y) => x + y, 0);
       const parts = [
+        ["Waymo · clean tracks (scene-safe)", E.dataset.sampled_waymo_train, ENTITY_COLORS.nn_waymo],
         ["WOMD · LiDAR tracks", L.womd_tfrecord.train_lidar_samples, "#9b2fae"],
         ["Simulator · LiDAR hard cases", sim, "#c98ad8"],
         ["highD · German highway", L.highd.train_samples, "#4a5562"],
-        ["WOMD · clean tracks", L.womd_tfrecord.train_clean_samples, "#00876e"],
+        ["WOMD · clean tracks (LiDAR set)", L.womd_tfrecord.train_clean_samples, "#7fc8b6"],
       ];
-      mix = panel(t("Final model: {n} samples seen through LiDAR", { n: L.train_samples.toLocaleString() }),
-        t("Real 2D LiDAR ray casting + tracking on three sources; split by scene ({scenes} train scenes, 0 overlap with validation or the 12 frozen test clips).", { scenes: L.train_unique_scenarios.toLocaleString() }),
+      mix = panel(t("Final ensemble: {n} training windows", { n: E.training.n_train.toLocaleString() }),
+        t("75% Waymo, 25% LiDAR-domain windows; scenes are kept apart from validation. Ten networks, each with its own seed and bootstrap sample, trained on {gpu}.", { gpu: E.training.gpu }),
         element("div", { className: "sc-stack sc-stack-tall" }, parts.map(([name, n, color]) =>
           element("i", { style: `flex:${n};background:${color}`, title: `${t(name)} · ${n.toLocaleString()}` }))),
         legendRow(parts.map(([name, n, color]) => [color, name, n.toLocaleString()])),
-        conclude("Same network, new data: training on LiDAR-like noise makes the forecast hold up when perception is imperfect."));
+        conclude("One model for both worlds: clean recorded traffic and noisy LiDAR tracks."));
     }
     root.replaceChildren(
       panel("From raw logs to a training set", null, flow),
@@ -368,7 +373,7 @@ export function pipelineSlide() {
         kpis([
           [w.training_pool_windows.toLocaleString(), "Waymo windows · scaling study", ENTITY_COLORS.nn_waymo],
           [w.scaling.at(-1).scene_count.toLocaleString(), "Waymo scenes", ENTITY_COLORS.nn_waymo],
-          ...(L ? [[L.train_samples.toLocaleString(), "final model samples (LiDAR)", ENTITY_COLORS.nn_lidar]] : []),
+          ...(E ? [[E.training.n_train.toLocaleString(), "final ensemble training windows", ENTITY_COLORS.ensemble]] : []),
           [w.validation_windows.toLocaleString(), "frozen validation windows"],
         ]),
         panel("What one sample looks like", null, window),
@@ -396,25 +401,28 @@ export function scalingSlide() {
         refs: [{ y: cv, label: t("Constant velocity {value} m", { value: fmt(cv, 2) }), color: ENTITY_COLORS.cv },
           { y: synth, label: t("NN trained on synthetic data {value} m", { value: fmt(synth, 2) }), color: ENTITY_COLORS.nn }] }),
         conclude(t("Every 10× more real data still lowers the error, with no plateau yet at 1M windows: {a} m → {b} m.", { a: fmt(w.scaling[0].val_ade_4s.mean, 2), b: fmt(top.val_ade_4s.mean, 2) }))]),
-      card.lidar ? (() => {
-        const L = card.lidar, clips = L.frozen_waymo_12_clips_open_loop_ade_2s;
-        const runs = L.open_loop_ablation;
-        const change = ["highD only (bug: absolute labels)", "fix: displacement labels", "+ simulator LiDAR hard cases", "no extra training noise", "+ WOMD LiDAR tracks (final)"];
+      card.ensemble ? (() => {
+        const E = card.ensemble, run4 = card.lidar?.open_loop_ablation.at(-1);
+        const rows = [
+          ...(run4 ? [["LiDAR single (Run 4)", null, run4.val_ade_2s, run4.val_ade_4s, false]] : []),
+          ...E.rounds.map((r, i) => [t("Ensemble {mix}", { mix: r.label }) + (i === E.rounds.length - 1 ? ` · ${t("final")}` : ""), r.waymo_ade_4s, r.lidar_ade_2s, r.lidar_ade_4s, i === E.rounds.length - 1]),
+        ];
         const table = element("table", { className: "sc-runs" }, [
-          element("thead", {}, [element("tr", {}, ["", "Change", "2 s ADE · synthetic", "2 s ADE · noisy"].map((h) => element("th", { text: h })))]),
-          element("tbody", {}, runs.map((r, i) => element("tr", { className: i === runs.length - 1 ? "final" : "" }, [
-            element("td", { text: `Run ${i}` }), element("td", { text: change[i] || r.label }),
-            element("td", { text: `${fmt(r.synth_ade_2s, 2)} m` }), element("td", { text: `${fmt(r.noisy_ade_2s, 2)} m` }),
+          element("thead", {}, [element("tr", {}, ["Model", "Waymo 4 s ADE", "LiDAR 2 s ADE", "LiDAR 4 s ADE"].map((h) => element("th", { text: h })))]),
+          element("tbody", {}, rows.map(([name, w4, l2, l4, final]) => element("tr", { className: final ? "final" : "" }, [
+            element("td", { text: name }), element("td", { text: w4 == null ? "—" : `${fmt(w4, 3)} m` }),
+            element("td", { text: `${fmt(l2, 3)} m` }), element("td", { text: `${fmt(l4, 3)} m` }),
           ]))),
         ]);
+        const limit = E.acceptance.waymo_ade_4s_limit;
         return element("div", { className: "sc-stack-col" }, [
-          panel("Five training runs to the final model", "Same network each time; only the data and labels change.", table),
-          chart({ title: t("12 frozen Waymo clips through LiDAR: final model {v} m", { v: fmt(clips.run4_highd_sim_womd_n00, 3) }),
-            view: "bar", yLabel: "2 s ADE (m)", xLabel: "Predictor",
-            note: t("On the same LiDAR-seen clips the final model is {a}% more accurate than CV and {b}% more than the synthetic-trained NN.", {
-              a: Math.round((1 - clips.run4_highd_sim_womd_n00 / clips.cv) * 100), b: Math.round((1 - clips.run4_highd_sim_womd_n00 / clips.nn_clean) * 100) }),
-            rows: [["cv", clips.cv], ["nn", clips.nn_clean], ["run3", clips.run3_highd_sim_n00], ["nn_lidar", clips.run4_highd_sim_womd_n00]]
-              .map(([g, y]) => ({ x: g, y, group: g })) }),
+          panel("From one LiDAR network to the final ensemble", t("Waymo/LiDAR = training mix. Waymo: {w} frozen windows · LiDAR: {l} validation windows.", {
+            w: E.open_loop.waymo.n.toLocaleString(), l: E.open_loop.lidar.n.toLocaleString() }), table),
+          chart({ title: t("Frozen Waymo validation, 4 s ADE: final ensemble {v} m", { v: fmt(E.open_loop.waymo.ade_4s, 3) }),
+            note: t("Dashed line: acceptance gate {g} m. The ensemble passes it and stays as accurate as the LiDAR network on LiDAR tracks.", { g: fmt(limit, 3) }),
+            view: "bar", yLabel: "4 s ADE (m)", xLabel: "",
+            rows: [["cv", card.baselines.cv_ade_4s], ["nn_waymo", w.selected.validation_ade_4s], ["ensemble", E.open_loop.waymo.ade_4s]].map(([g, y]) => ({ x: g, y, group: g })),
+            refs: [{ y: limit, label: "", color: "#57606a" }] }),
         ]);
       })() : element("div", { className: "sc-stack-col" }, [
         chart({ ...common, title: "Final-point error after 4 s", yLabel: "FDE (m)", yDomain: [0, 5], rows: rows("val_fde_4s", (v) => `${fmt(v, 2)} m`) }),
@@ -430,26 +438,32 @@ const MAX_SIDE_PAD = 1.5; // m per side, as in pbs.risk.assessors
 const K_CHOICES = [0, 0.5, 1, 2];
 
 export function sigmaSlide() {
-  const S = { data: null, model: "nn_lidar", i: 0, f: 0, k: 0.5, playing: false, cam: null };
+  const S = { data: null, model: "ensemble", i: 0, f: 0, k: 1, part: "epistemic", playing: false, cam: null };
   const canvas = element("canvas", { className: "sc-sigma-canvas", "aria-label": "Forecast with σ ellipses and the inflated collision footprints" });
   const play = element("button", { type: "button", className: "primary play", text: "Play" });
   const clock = element("output", { className: "timecode" });
   const kChips = element("div", { className: "sc-chips sc-chips-dark", role: "group", "aria-label": "UA scale k" });
+  const partChips = element("div", { className: "sc-chips sc-chips-dark", role: "group", "aria-label": "Which σ" });
   const readout = element("div", { className: "sc-sigma-readout" });
   const calib = element("div", { className: "sc-calib" });
   const root = element("div", { className: "sc-sigma" }, [
     element("div", { className: "sc-sigma-stage" }, [canvas, element("div", { className: "sc-sigma-controls" }, [
-      play, clock, element("span", { className: "sc-k-label", text: "σ scale k" }), kChips,
+      play, clock, partChips, element("span", { className: "sc-k-label", text: "σ scale k" }), kChips,
     ])]),
     element("aside", { className: "sc-stack-col" }, [
       panel("How NN-UA uses σ", null, element("ol", { className: "sc-steps" }, [
-        element("li", { text: "The network predicts a mean path and σ_lon, σ_lat for every 0.1 s." }),
-        element("li", { text: "NN-UA grows the other car's footprint by 2·min(k·σ, 1.5 m) in each direction." }),
-        element("li", { text: "The swept TTC uses the bigger footprint, so braking starts earlier when the model is unsure." }),
+        element("li", { text: "Ten networks each predict a path and their own σ for every 0.1 s." }),
+        element("li", { text: "Epistemic σ = how much the ten paths disagree (the model does not know); total σ also adds each network's own σ (traffic is random)." }),
+        element("li", { text: "NN-UA grows the other car's footprint by 2·min(k·σ, 1.5 m) in each direction, so the swept TTC brakes earlier when σ is large." }),
       ]), readout),
       calib,
     ]),
   ]);
+  for (const [key, text] of [["epistemic", "Epistemic σ"], ["total", "Total σ"]]) {
+    const button = element("button", { type: "button", text, "data-part": key });
+    button.addEventListener("click", () => { S.part = key; draw(); });
+    partChips.append(button);
+  }
   for (const k of K_CHOICES) {
     const button = element("button", { type: "button", text: `k = ${k}`, "data-k": String(k) });
     button.addEventListener("click", () => { S.k = k; draw(); });
@@ -457,10 +471,13 @@ export function sigmaSlide() {
   }
   function draw() {
     for (const b of kChips.children) b.setAttribute("aria-pressed", String(Number(b.dataset.k) === S.k));
+    for (const b of partChips.children) b.setAttribute("aria-pressed", String(b.dataset.part === S.part));
     const d = S.data; if (!d || !root.isConnected) return;
     const steps = d.agents[0].steps, step = steps[S.i], next = steps[Math.min(S.i + 1, steps.length - 1)], f = next === step ? 0 : S.f;
     const mix = (a, b) => a.map((p, k) => b[k] ? p.map((v, j) => v + (b[k][j] - v) * f) : p);
-    const e = step.models[S.model], en = next.models[S.model], mean = mix(e.mean, en.mean), stds = mix(e.std, en.std);
+    const e = step.models[S.model], en = next.models[S.model], mean = mix(e.mean, en.mean), totals = mix(e.std, en.std);
+    const epist = e.std_epistemic ? mix(e.std_epistemic, en.std_epistemic) : totals;
+    const stds = S.part === "epistemic" ? epist : totals;
     play.textContent = t(S.playing ? "Pause" : S.i >= steps.length - 1 ? "Replay" : "Play");
     clock.textContent = `${fmt(step.t + f * d.dt, 1)} / ${fmt(steps.at(-1).t, 1)} s`;
     const [c, w, h] = context(canvas); if (!w || !h) return;
@@ -473,7 +490,8 @@ export function sigmaSlide() {
     for (const k of [9, 19, 29]) {
       const at = mean[k]; if (!at) continue;
       const prev = mean[k - 1], heading = Math.atan2(at[1] - prev[1], at[0] - prev[0]), std = stds[k];
-      sigma(c, v, at, std, heading, color);
+      sigma(c, v, at, totals[k], heading, "rgba(233,238,242,.45)");
+      sigma(c, v, at, epist[k], heading, color);
       footprint(c, v, at, heading, 4.8, 2.0, "rgba(233,238,242,.55)");
       const pl = 2 * Math.min(S.k * std[0], MAX_SIDE_PAD), pw = 2 * Math.min(S.k * std[1], MAX_SIDE_PAD);
       footprint(c, v, at, heading, 4.8 + pl, 2.0 + pw, color);
@@ -486,8 +504,8 @@ export function sigmaSlide() {
     car(c, v, ...origin, heading0, { color: "#a5b1bc", label: t("Target") });
     scaleBar(c, v);
     const std3 = stds[29];
-    readout.replaceChildren(element("p", { text: t("At 3 s: σ_lon {lon} m, σ_lat {lat} m → footprint {L} × {W} m instead of 4.8 × 2.0 m (k = {k}).", {
-      lon: fmt(std3[0], 2), lat: fmt(std3[1], 2), k: fmt(S.k, 1),
+    readout.replaceChildren(element("p", { text: t("At 3 s: total σ_lat {tl} m, epistemic σ_lat {el} m. Using {part} σ: footprint {L} × {W} m instead of 4.8 × 2.0 m (k = {k}).", {
+      tl: fmt(totals[29][1], 2), el: fmt(epist[29][1], 2), part: t(S.part), k: fmt(S.k, 1),
       L: fmt(4.8 + 2 * Math.min(S.k * std3[0], MAX_SIDE_PAD), 1), W: fmt(2 + 2 * Math.min(S.k * std3[1], MAX_SIDE_PAD), 1),
     }) }));
   }
@@ -522,7 +540,7 @@ export function sigmaSlide() {
   modelCard().then(async (card) => {
     const scene = Object.keys(card.scenes).find((k) => /hazardous/.test(card.scenes[k])) || Object.keys(card.scenes)[0];
     S.data = await post("/api/forecast", { scene_id: scene });
-    if (!S.data.models.includes(S.model)) S.model = S.data.models.includes("nn_waymo") ? "nn_waymo" : "nn";
+    if (!S.data.models.includes(S.model)) S.model = S.data.models.includes("nn_lidar") ? "nn_lidar" : "nn";
     const steps = S.data.agents[0].steps;
     let ahead = 18, ymin = Infinity, ymax = -Infinity;
     for (const st of steps) {
@@ -533,19 +551,16 @@ export function sigmaSlide() {
     S.cam = { dx: (ahead - 8) / 2, width: ahead + 16, cy: (ymin + ymax) / 2, height: Math.max(11, Math.min(26, ymax - ymin + 9)) };
     draw();
     toggle(); // starts playing on arrival
-    const w = card.waymo, L = card.lidar;
-    if (w) {
-      const rows = w.scaling.map((s) => ({ x: nLabel(s.n_train), y: Math.round(100 * s.cov_1sigma_lat.mean), group: "nn_waymo" }));
-      const final = L?.open_loop_ablation.at(-1);
-      if (final) rows.push({ x: t("Final"), y: Math.round(100 * final.cov_1sigma_lat), group: "nn_lidar" });
-      const stress = L?.exp10_stress_20_seeds.run4_highd_sim_womd_n00;
+    const E = card.ensemble;
+    if (E?.stress.length) {
+      const get = (variant) => E.stress.find((r) => r.family === "stress_partial_occlusion" && r.variant === variant);
+      const rows = [["cv", "cv"], ["nn_lidar_ua", "nn_lidar_ua05"], ["ensemble_total", "merged_total_k10"], ["ensemble_ua", "merged_k10"]]
+        .filter(([, v]) => get(v)).map(([g, v]) => ({ x: t({ cv: "CV", nn_lidar_ua: "LiDAR single", ensemble_total: "Ensemble · total σ", ensemble_ua: "Ensemble · disagreement" }[g]), y: Math.round(100 * get(v).phantom_or_brake_rate), group: g }));
       calib.replaceChildren(chart({
-        title: "…but σ is too wide: ~89% of errors fall inside ±1σ (should be 68%)",
-        view: "bar", percent: true, xLabel: "", yLabel: "Coverage", yDomain: [0, 100],
-        rows, refs: [{ y: 68.27, label: "", color: "#57606a" }],
-      }), stress ? conclude(t("For the final model k = 0.5 was chosen: occluded cut-ins end safely in {a} of runs (k = 0: {b}), for more false brakes on half-hidden neighbours ({c} vs {d}).", {
-        a: pct(stress.nn_lidar_ua05.oc_safe_both), b: pct(stress.nn_lidar.oc_safe_both), c: pct(stress.nn_lidar_ua05.po_phantom_rate), d: pct(stress.nn_lidar.po_phantom_rate),
-      })) : "");
+        title: "Braking beside a half-hidden car (no real danger)", view: "bar", percent: true, xLabel: "", yLabel: "Runs that brake", yDomain: [0, 100], rows,
+      }), conclude(t("Padding with member disagreement instead of total σ cuts these phantom brakes from {a} to {b}, with no front collisions in any stress test.", {
+        a: pct(get("merged_total_k10").phantom_or_brake_rate), b: pct(get("merged_k10").phantom_or_brake_rate),
+      })));
     }
   }).catch((error) => readout.replaceChildren(failed(error)));
   return root;
@@ -567,7 +582,7 @@ const SCENE_GROUPS = [
   ["Waymo recorded", [["scene|waymo_close", "Close cut-in"], ["scene|waymo_merge", "Adjacent merge"], ["scene|waymo_turn", "Intersection turn"]]],
   ["LiDAR occlusion", [["scene|occluded_cut_in", "Occluded cut-in"], ["scene|adjacent_partial_occlusion", "Half-hidden neighbour"]]],
 ];
-const LOOP_MODELS = [["nn_lidar_ua", "NN-UA · final"], ["nn_lidar", "NN · final"], ["nn_waymo_ua", "NN-UA · Waymo 1M"], ["nn_waymo", "NN · Waymo 1M"]];
+const LOOP_MODELS = [["ensemble_ua", "NN-UA · final ensemble"], ["ensemble", "NN · final ensemble"], ["nn_lidar_ua", "NN-UA · LiDAR single"], ["nn_waymo_ua", "NN-UA · Waymo 1M"]];
 
 function chipGroup(label, items, value, onPick, { cls = "" } = {}) {
   const box = element("div", { className: `sc-chipset ${cls}`, role: "group", "aria-label": t(label) }, [element("span", { className: "sc-chipset-label", text: label })]);
@@ -582,7 +597,7 @@ function chipGroup(label, items, value, onPick, { cls = "" } = {}) {
 }
 
 /** rows: fixed systems shown above the chosen model; models: chip list (or null to hide). */
-function loopView({ rows = ["reactive", "cv"], models = LOOP_MODELS, model = "nn_lidar_ua", input = "trajectory", inputs = true,
+function loopView({ rows = ["reactive", "cv"], models = LOOP_MODELS, model = "ensemble_ua", input = "trajectory", inputs = true,
   groups = SCENE_GROUPS, scene = "preset|tight_fast", lidarLayer = false, speed = true } = {}) {
   const S = { rows: null, time: 0, playing: false, loading: false, events: [], scene, model, input, token: 0 };
   const showForecast = element("input", { type: "checkbox", checked: "" });
@@ -891,36 +906,37 @@ export function extensionsSlide() {
 /* ================= 13 · LiDAR into the predictor (Plan 3) ================= */
 export function lidarNNSlide() {
   const live = loopView({
-    rows: ["cv"], model: "nn_lidar_ua", input: "lidar", inputs: false, lidarLayer: true, scene: "scene|occluded_cut_in", speed: false,
-    models: [["nn_lidar_ua", "NN-UA · final"], ["nn_lidar", "NN · final"], ["nn_waymo_ua", "NN-UA · Waymo 1M"]],
+    rows: ["cv"], model: "ensemble_ua", input: "lidar", inputs: false, lidarLayer: true, scene: "scene|adjacent_partial_occlusion", speed: false,
+    models: [["ensemble_ua", "NN-UA · final ensemble"], ["ensemble", "NN · final ensemble"], ["nn_lidar_ua", "NN-UA · LiDAR single"]],
     groups: [["LiDAR scenes", [["scene|occluded_cut_in", "Occluded cut-in"], ["scene|adjacent_partial_occlusion", "Half-hidden neighbour"],
       ["scene|waymo_close", "Waymo close cut-in"], ["preset|tight_fast", "5 m gap · faster merge"]]]],
   });
   const side = element("div", { className: "sc-stack-col" }, [element("p", { className: "loading", text: "Loading recorded results…" })]);
   modelCard().then((card) => {
-    const L = card.lidar;
-    if (!L) { side.replaceChildren(element("p", { className: "empty panel", text: "docs/plan3_lidar_nn_summary.json is not in this checkout." })); return; }
-    const st = L.exp10_stress_20_seeds, base = st.baselines, fin = st.run4_highd_sim_womd_n00;
-    const variants = [["cv", base.cv], ["nn_ua", base.nn_clean_ua], ["nn_lidar", fin.nn_lidar], ["nn_lidar_ua", fin.nn_lidar_ua05]];
+    const E = card.ensemble, L = card.lidar;
+    if (!E?.stress.length) { side.replaceChildren(element("p", { className: "empty panel", text: "artifacts/plan3_merged_validation is not in this checkout." })); return; }
+    const get = (family, variant) => E.stress.find((r) => r.family === family && r.variant === variant);
+    const variants = [["cv", "cv"], ["nn_lidar_ua", "nn_lidar_ua05"], ["ensemble", "merged_k00"], ["ensemble_ua", "merged_k10"]];
     const metrics = [
-      ["Occluded cut-in", (m) => m.oc_safe_both],
-      ["Noisy lead brake", (m) => m.lb_safe_both],
-      ["Half-hidden car", (m) => 1 - m.po_phantom_rate],
+      ["Half-hidden car", "stress_partial_occlusion", (m) => 1 - m.phantom_or_brake_rate],
+      ["Occluded cut-in", "stress_occluded_cut_in", (m) => m.safe_both_rate],
+      ["Noisy lead brake", "stress_noisy_lead_brake", (m) => 1 - m.front_collision_rate],
     ];
-    const clips = L.frozen_waymo_12_clips_open_loop_ade_2s;
+    const po = (v) => get("stress_partial_occlusion", v), lb = (v) => get("stress_noisy_lead_brake", v), oc = (v) => get("stress_occluded_cut_in", v);
     side.replaceChildren(
       kpis([
-        [`${fmt(clips.run4_highd_sim_womd_n00, 2)} m`, t("2 s ADE on 12 LiDAR-seen Waymo clips (CV {cv} m)", { cv: fmt(clips.cv, 2) }), ENTITY_COLORS.nn_lidar],
-        [pct(fin.nn_lidar_ua05.oc_safe_both), t("occluded cut-ins safe (CV {cv})", { cv: pct(base.cv.oc_safe_both) }), ENTITY_COLORS.nn_lidar],
-        [pct(fin.nn_lidar.lb_front_col), t("front hits on noisy lead brake (CV {cv})", { cv: pct(base.cv.lb_front_col) }), ENTITY_COLORS.nn_lidar],
+        [`${fmt(E.open_loop.lidar.ade_2s, 2)} m`, t("2 s ADE on {n} LiDAR validation windows (LiDAR single {s} m)", { n: E.open_loop.lidar.n.toLocaleString(), s: fmt(L?.open_loop_ablation.at(-1).val_ade_2s, 2) }), ENTITY_COLORS.ensemble],
+        [pct(po("merged_k10").phantom_or_brake_rate), t("phantom brakes beside a half-hidden car (CV {cv})", { cv: pct(po("cv").phantom_or_brake_rate) }), ENTITY_COLORS.ensemble],
+        [pct(lb("merged_k10").front_collision_rate), t("front hits on noisy lead brake (CV {cv})", { cv: pct(lb("cv").front_collision_rate) }), ENTITY_COLORS.ensemble],
       ]),
       chart({
-        title: "Stress tests on LiDAR tracks · 20 seeds each", note: "Higher is better. First two: no front or rear collision; last: no phantom braking. Synthetic NN-UA uses k = 1, the final NN-UA k = 0.5.",
+        title: "Stress tests on LiDAR tracks · 20 runs each", note: "Higher is better. Half-hidden: no phantom brake. Occluded cut-in: no front or rear collision. Noisy lead brake: no front collision.",
         view: "bar", percent: true, yDomain: [0, 100], xLabel: "Stress test", yLabel: "Share of runs",
-        rows: metrics.flatMap(([name, get]) => variants.map(([g, m]) => ({ x: name, y: 100 * get(m), group: g }))),
+        rows: metrics.flatMap(([name, family, f]) => variants.filter(([, v]) => get(family, v)).map(([g, v]) => ({ x: name, y: Math.round(100 * f(get(family, v))), group: g }))),
       }),
-      conclude(t("Trained on LiDAR noise, the final model keeps the forecast stable when tracks jitter or vanish behind other cars: occluded cut-ins end safely in {a} of runs, against {b} for CV. Phantom braking next to half-hidden cars is still common ({c}).", {
-        a: pct(fin.nn_lidar_ua05.oc_safe_both), b: pct(base.cv.oc_safe_both), c: pct(fin.nn_lidar_ua05.po_phantom_rate),
+      conclude(t("With LiDAR tracks the final ensemble never hits the car ahead and brakes for nothing less often than CV ({a} vs {b}). Its weak spot: after occluded cut-ins the car behind still hits it in {c} of runs (LiDAR single NN-UA: {d}).", {
+        a: pct(po("merged_k10").phantom_or_brake_rate), b: pct(po("cv").phantom_or_brake_rate),
+        c: pct(oc("merged_k10").rear_collision_rate), d: pct(oc("nn_lidar_ua05").rear_collision_rate),
       })),
     );
   }).catch((error) => side.replaceChildren(failed(error)));
@@ -945,24 +961,28 @@ export function conclusionSlide() {
         ? t("CV brakes earlier in {n} cut-ins (median {lead} s when earlier) and avoids contact where Reactive cannot.", { n: lead.lead.cv.filter((v) => v > 1e-9).length, lead: fmt(lead.median_when_earlier.cv, 1) })
         : t("CV and the trained model react while the car is still changing lanes.") })]),
       element("li", {}, [element("strong", { text: "Real data makes a better forecaster." }), element("span", { text: w
-        ? t("1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV. The final model, retrained on LiDAR tracks, reaches {l} m 2 s ADE on 12 LiDAR-seen Waymo clips (CV {cv} m).", {
-          ade: fmt(top.val_ade_4s.mean, 2), gain, l: fmt(card.lidar?.frozen_waymo_12_clips_open_loop_ade_2s.run4_highd_sim_womd_n00, 2), cv: fmt(card.lidar?.frozen_waymo_12_clips_open_loop_ade_2s.cv, 2) })
+        ? t("1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV. The final ten-network ensemble, trained on Waymo and LiDAR together, keeps {e} m on Waymo and matches the LiDAR network on LiDAR tracks ({l} m at 2 s).", {
+          ade: fmt(top.val_ade_4s.mean, 2), gain, e: fmt(card.ensemble?.open_loop.waymo.ade_4s, 2), l: fmt(card.ensemble?.open_loop.lidar.ade_2s, 2) })
         : "" })]),
-      element("li", {}, [element("strong", { text: "A better forecast is not yet a safer car." }), element("span", { text: "Collision rates on hard cut-ins did not fall with data, and the uncertainty footprint over-brakes because σ is too wide. Calibrate σ and tune the braking operating point next." })]),
+      element("li", {}, [element("strong", { text: "A better forecast is not yet a safer car." }), element("span", { text: "Collision rates on hard cut-ins did not fall with data, and padding with the full σ over-brakes. Padding with ensemble disagreement brakes less often for nothing, but phantom braking is still at the acceptance limit." })]),
     );
     const ua = w?.closed_loop.filter((e) => e.cohort === "primary" && e.uncertainty_scale === 1).sort((a, b) => a.n_train - b.n_train).at(-1);
     const b0 = w?.closed_loop.filter((e) => e.cohort === "boundary" && e.uncertainty_scale === 0).sort((a, b) => a.n_train - b.n_train).at(-1);
+    const stress = card.ensemble?.stress || [], find = (f, v) => stress.find((r) => r.family === f && r.variant === v);
+    const ens = { po: find("stress_partial_occlusion", "merged_k10"), poCv: find("stress_partial_occlusion", "cv"),
+      fronts: stress.length ? Math.max(...stress.filter((r) => r.variant === "merged_k10").map((r) => r.front_collision_rate)) : null };
     strip.replaceChildren(kpis([
       lead && [`${lead.lead.cv.filter((v) => v > 1e-9).length} / ${lead.lead.cv.length}`, "cut-ins where CV brakes earlier", ENTITY_COLORS.cv],
       w && [`−${gain}%`, "4 s forecast error vs CV (1M windows)", ENTITY_COLORS.nn_waymo],
       b0 && [pct(b0.collision_rate.mean), "hard cut-ins still collide (CV: 20%)", "#c9302c"],
-      w && [pct(top.cov_1sigma_lat.mean), "of errors inside ±1σ (target 68%)", "#a87600"],
-      ua && [pct(ua.false_brake_rate_on_benign.mean), "NN-UA false braking on benign runs", "#e08a2c"],
+      ens.po && [pct(ens.po.phantom_or_brake_rate), t("phantom brakes beside a half-hidden car, final NN-UA (CV {cv})", { cv: pct(ens.poCv.phantom_or_brake_rate) }), ENTITY_COLORS.ensemble],
+      ens.fronts != null && [pct(ens.fronts), "front collisions in the three LiDAR stress tests (final NN-UA)", ENTITY_COLORS.ensemble],
+      !ens.po && ua && [pct(ua.false_brake_rate_on_benign.mean), "NN-UA false braking on benign runs", "#e08a2c"],
     ].filter(Boolean)));
     next.replaceChildren(element("h3", { text: "Next steps" }), element("ul", { className: "sc-steps" }, [
       element("li", { text: "Calibrate σ on held-out data so ±1σ covers about 68% of errors." }),
       element("li", { text: "Sweep the σ scale k and TTC threshold together to pick a braking operating point." }),
-      element("li", { text: "Cut phantom braking next to half-hidden cars before relying on the LiDAR pipeline." }),
+      element("li", { text: "Cut the remaining phantom braking (55%) beside half-hidden cars and the rear-end risk after occluded cut-ins." }),
     ]));
     limits.replaceChildren(element("h3", { text: "Limits" }), element("p", { text: t("Controlled synthetic grids and a handful of replayed Waymo clips, not naturalistic crash rates. Seed spread is not traffic uncertainty. Overlapping windows: N is not the number of independent scenes.{extra}", {
       extra: cvTrade?.length ? " " + t("Earlier thresholds also raise CV false braking to {fb}.", { fb: pct(Math.max(...cvTrade.map((r) => r.false_brake_rate))) }) : "",
