@@ -957,30 +957,59 @@ function trafficCanvas() {
   const spawn = (x) => {
     const lane = [0, 2, 3][Math.floor(Math.random() * 3)];
     if (cars.some((c) => c.lane === lane && Math.abs(c.x - x) < 14)) return;
-    cars.push({ lane, x, y: Y[lane], v: rand(20, 30), color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+    if (cutter && lanesOf(cutter).includes(lane) && Math.abs(cutter.x - x) < 14) return;
+    const v0 = rand(21, 29);
+    cars.push({ lane, x, y: Y[lane], v: v0, v0, color: COLORS[Math.floor(Math.random() * COLORS.length)] });
   };
   for (let x = -40; x < 90; x += 9) spawn(x + rand(-3, 3));
+  const LEN = 4.8;
+  const lanesOf = (o) => Y.map((y, i) => (Math.abs(o.y - y) < 2.4 ? i : -1)).filter((i) => i >= 0);
+  // Intelligent-driver-model following: every car keeps a gap to whatever is ahead in its lane
+  // (including the cut-in car while it straddles two lanes), so nobody drives through anybody.
+  function follow(dt) {
+    const movers = [...cars, ...(cutter ? [cutter] : [])];
+    for (const o of movers) {
+      let lead = null;
+      for (const q of [...movers, { x: ego.x, v: ego.v, y: Y[EGO_LANE] }]) {
+        if (q === o || q.x <= o.x || !lanesOf(q).some((l) => lanesOf(o).includes(l))) continue;
+        if (!lead || q.x < lead.x) lead = q;
+      }
+      const v0 = o.v0 ?? o.v, aMax = 2.0, b = 3.0;
+      let a = aMax * (1 - (o.v / v0) ** 4);
+      if (lead) {
+        const gap = Math.max(0.1, lead.x - o.x - LEN), dv = o.v - lead.v;
+        const want = 2 + o.v * 1.1 + (o.v * dv) / (2 * Math.sqrt(aMax * b));
+        a = aMax * (1 - (o.v / v0) ** 4 - (Math.max(0, want) / gap) ** 2);
+      }
+      o.v = Math.max(0, o.v + Math.max(-8, a) * dt);
+      o.x += o.v * dt;
+      if (lead) o.x = Math.min(o.x, lead.x - LEN - 0.6); // hard guard: never overlap
+    }
+  }
   const smooth = (m) => { m = Math.min(1, Math.max(0, m)); return m * m * (3 - 2 * m); };
   function step(dt) {
     clock += dt;
     if (Math.floor(clock / CYCLE) !== cycle) { // a new cut-in starts in the lane to the left of the ego
       cycle = Math.floor(clock / CYCLE);
       cars = cars.filter((c) => !(c.lane === 2 && Math.abs(c.x - ego.x - 16) < 14));
-      cutter = { lane: 2, x: ego.x + 15, y: Y[2], v: CRUISE - 3, color: "#c7ccd1", start: clock };
+      cutter = { lane: 2, x: ego.x + 15, y: Y[2], v: CRUISE - 3, v0: CRUISE - 3, color: "#c7ccd1", start: clock };
     }
     // Ego: cruise, brake hard once the forecast says the car will be in our lane, then recover.
     const tc = cutter ? clock - cutter.start : 99;
     const a = tc > 1.3 && tc < 2.9 ? -4.5 : ego.v < CRUISE ? 1.8 : 0;
     ego.v = Math.min(CRUISE, ego.v + a * dt); ego.x += ego.v * dt; ego.braking = a < 0 ? "hard" : "off";
-    for (const c of cars) c.x += c.v * dt;
+    if (cutter && lanesOf(cutter).includes(EGO_LANE) && cutter.x > ego.x) {
+      const room = cutter.x - LEN - 0.6;
+      if (ego.x > room) { ego.x = room; ego.v = Math.min(ego.v, cutter.v); }
+    }
+    follow(dt);
     cars = cars.filter((c) => c.x - ego.x > -45 && c.x - ego.x < 100);
     if (Math.random() < dt * 1.6) spawn(Math.random() < .5 ? ego.x + rand(85, 95) : ego.x - rand(38, 42));
     if (cutter) {
-      cutter.x += cutter.v * dt;
       const m = smooth((tc - 0.8) / 2.6);
       cutter.y = Y[2] + (Y[EGO_LANE] - Y[2]) * m;
       cutter.heading = Math.atan2((Y[EGO_LANE] - Y[2]) * (smooth((tc - 0.75) / 2.6) - smooth((tc - 0.85) / 2.6)), cutter.v * 0.1);
-      if (tc > 3.4 && cutter.v < ego.v + 3) cutter.v += 1.5 * dt;
+      if (tc > 3.4) cutter.v0 = Math.max(cutter.v0, ego.v + 3);
       if (cutter.x - ego.x > 110) cutter = null;
     }
   }
@@ -1032,6 +1061,7 @@ function trafficCanvas() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  canvas.trafficState = () => ({ ego: { ...ego, y: Y[EGO_LANE] }, cars: cars.map((o) => ({ ...o })), cutter: cutter && { ...cutter } });
   return canvas;
 }
 
