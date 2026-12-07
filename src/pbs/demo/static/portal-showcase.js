@@ -943,50 +943,129 @@ export function lidarNNSlide() {
   return element("div", { className: "sc-lidar" }, [live, side]);
 }
 
-/* ================= 13 · Conclusions ================= */
+/* ================= 14 · Closing traffic animation ================= */
+// Decorative only: a busy four-lane highway where cars keep changing lanes and every car shows
+// its own short forecast (a curve with σ ellipses) that bends before it moves. No braking logic;
+// cars follow each other (IDM) and only change lanes into a free gap, so none overlap.
+function trafficCanvas() {
+  const canvas = element("canvas", { className: "sc-traffic", "aria-label": t("Animated highway with a forecast for every car") });
+  const Y = [-5.25, -1.75, 1.75, 5.25], LEN = 4.8, LANE_W = 2.4;
+  const BODY = ["#8a96a2", "#b5bec6", "#6f7d89", "#c9b48a", "#8e7f9c", "#7d9a8f", "#a68478", "#9aa6b0"];
+  const ACCENT = ["#e08cf5", "#2fd3a8", "#4f95ff", "#f0b23c", "#ff7eb6", "#7be0ff"];
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+  const smooth = (m) => { m = Math.min(1, Math.max(0, m)); return m * m * (3 - 2 * m); };
+  let clock = 0, last = null;
+  const ego = { x: 0, y: Y[1], lane: 1, v: 25, v0: 25, color: "#2f6f9c", accent: "#e08cf5", ego: true };
+  let cars = [ego];
+  const lanesOf = (o) => Y.map((y, i) => (Math.abs(o.y - y) < LANE_W ? i : -1)).filter((i) => i >= 0);
+  const yAt = (o, time) => {
+    if (o.change == null) return Y[o.lane];
+    const { from, to, t0, dur } = o.change;
+    return Y[from] + (Y[to] - Y[from]) * smooth((time - t0) / dur);
+  };
+  const free = (lane, x, ahead, behind, except) => cars.every((q) => q === except
+    || !(lanesOf(q).includes(lane) || (q.change && (q.change.to === lane || q.change.from === lane)))
+    || q.x > x + ahead || q.x < x - behind);
+  const spawn = (x) => {
+    const lane = Math.floor(Math.random() * 4);
+    if (!free(lane, x, 14, 14)) return;
+    const v0 = rand(16, 34);
+    cars.push({ x, y: Y[lane], lane, v: v0, v0, color: pick(BODY), accent: pick(ACCENT) });
+  };
+  for (let x = -40; x < 110; x += 7) spawn(x + rand(-2, 2));
+  function step(dt) {
+    clock += dt;
+    // Lane changes: decide 0.7 s ahead (the forecast bends first), move over 2.2–3.2 s.
+    for (const o of cars) {
+      if (o.change && clock > o.change.t0 + o.change.dur) { o.lane = o.change.to; o.change = null; }
+      if (o.change || Math.random() > dt * (o.ego ? 0.18 : 0.5)) continue;
+      const to = o.lane + pick([-1, 1]);
+      if (to < 0 || to > 3 || !free(to, o.x, 12 + Math.max(0, o.v - 18), 12, o)) continue;
+      o.change = { from: o.lane, to, t0: clock + 0.7, dur: rand(2.2, 3.2) };
+    }
+    for (const o of cars) o.y = yAt(o, clock);
+    // Car following on everything that shares a lane, with a hard no-overlap guard.
+    const order = [...cars].sort((p, q) => q.x - p.x);
+    for (const o of order) {
+      let lead = null;
+      for (const q of cars) {
+        if (q === o || q.x <= o.x || !lanesOf(q).some((l) => lanesOf(o).includes(l))) continue;
+        if (!lead || q.x < lead.x) lead = q;
+      }
+      let a = 2 * (1 - (o.v / o.v0) ** 4);
+      if (lead) {
+        const gap = Math.max(0.1, lead.x - o.x - LEN), dv = o.v - lead.v;
+        const want = 2.5 + o.v * 1.1 + (o.v * dv) / (2 * Math.sqrt(6));
+        a = 2 * (1 - (o.v / o.v0) ** 4 - (Math.max(0, want) / gap) ** 2);
+      }
+      o.v = Math.max(5, o.v + Math.max(-8, a) * dt);
+      o.x += o.v * dt;
+      if (lead) o.x = Math.min(o.x, lead.x - LEN - 0.6);
+    }
+    cars = cars.filter((o) => o.ego || (o.x - ego.x > -50 && o.x - ego.x < 115));
+    if (cars.length < 22 && Math.random() < dt * 3) spawn(Math.random() < .55 ? ego.x + rand(95, 110) : ego.x - rand(40, 48));
+  }
+  function plan(o) {
+    return Array.from({ length: 15 }, (_, k) => {
+      const time = clock + (k + 1) * 0.1;
+      return [o.x + o.v * (k + 1) * 0.1, yAt(o, time)];
+    });
+  }
+  function draw() {
+    const [c, w, h] = context(canvas); if (!w || !h) return;
+    const s = Math.min(w / 78, h / 16);
+    const v = view(w, h, ego.x + (w * 0.18) / s, 0, s);
+    road(c, v, { lines: [-7, -3.5, 0, 3.5, 7].map((y) => [[v.cx - 400, y], [v.cx + 400, y]]), lane: 3.5, mapped: false });
+    for (const o of cars) {
+      const pts = plan(o), end = pts.at(-1), mid = pts[6];
+      const head = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]);
+      c.save(); c.shadowColor = o.accent; c.shadowBlur = 10;
+      forecast(c, v, [o.x + LEN / 2, o.y], pts, o.accent, { width: o.ego ? 3.6 : 2.6, alpha: o.ego ? 1 : .9, dot: o.ego ? 4 : 3 });
+      c.restore();
+      sigma(c, v, mid, [0.4, 0.2 + (o.change ? 0.3 : 0)], head(pts[5], mid), o.accent);
+      sigma(c, v, end, [0.7, 0.3 + (o.change ? 0.55 : 0)], head(pts[13], end), o.accent);
+    }
+    for (const o of cars) {
+      const heading = o.change ? Math.atan2(yAt(o, clock + 0.05) - yAt(o, clock - 0.05), o.v * 0.1) : 0;
+      car(c, v, o.x, o.y, heading, { color: o.color, label: o.ego ? t("Ego") : null, halo: o.ego ? "rgba(224,140,245,.55)" : null });
+    }
+  }
+  const frame = (stamp) => {
+    if (!canvas.isConnected) { if (last !== null) return; requestAnimationFrame(frame); return; }
+    if (last != null) step(Math.min(0.05, (stamp - last) / 1000));
+    last = stamp;
+    draw();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  canvas.trafficState = () => ({ ego: { ...ego }, cars: cars.filter((o) => !o.ego).map((o) => ({ ...o })), cutter: null });
+  return canvas;
+}
+
+/* ================= 14 · Conclusions ================= */
 export function conclusionSlide() {
-  const items = element("ol", { className: "sc-takeaways" });
-  const limits = element("div", { className: "panel sc-limits" });
-  const strip = element("div", { className: "sc-conclusion-kpis" });
-  const next = element("div", { className: "panel sc-next" });
-  const root = element("div", { className: "sc-conclusion" }, [element("div", { className: "sc-stack-col" }, [items, strip]), element("div", { className: "sc-stack-col" }, [limits, next])]);
+  const cards = element("div", { className: "sc-final" });
+  const limits = element("p", { className: "sc-final-limits" });
+  const root = element("div", { className: "sc-conclusion-v2" }, [trafficCanvas(), cards, limits]);
   Promise.all([modelCard(), showcaseData().catch(() => null)]).then(([card, data]) => {
-    const w = card.waymo, fx = card.fixtures;
-    const top = w?.scaling.at(-1);
+    const w = card.waymo, top = w?.scaling.at(-1);
     const gain = w ? Math.round((1 - top.val_ade_4s.mean / card.baselines.cv_ade_4s) * 100) : null;
-    const lead = data?.exp05;
-    const cvTrade = data?.exp02.tradeoff.filter((r) => r.system === "cv");
-    items.replaceChildren(
-      element("li", {}, [element("strong", { text: "Prediction buys braking time." }), element("span", { text: lead
-        ? t("CV brakes earlier in {n} cut-ins (median {lead} s when earlier) and avoids contact where Reactive cannot.", { n: lead.lead.cv.filter((v) => v > 1e-9).length, lead: fmt(lead.median_when_earlier.cv, 1) })
-        : t("CV and the trained model react while the car is still changing lanes.") })]),
-      element("li", {}, [element("strong", { text: "Real data makes a better forecaster." }), element("span", { text: w
-        ? t("1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV. The final ten-network ensemble, trained on Waymo and LiDAR together, keeps {e} m on Waymo and matches the LiDAR network on LiDAR tracks ({l} m at 2 s).", {
-          ade: fmt(top.val_ade_4s.mean, 2), gain, e: fmt(card.ensemble?.open_loop.waymo.ade_4s, 2), l: fmt(card.ensemble?.open_loop.lidar.ade_2s, 2) })
-        : "" })]),
-      element("li", {}, [element("strong", { text: "A better forecast is not yet a safer car." }), element("span", { text: "Collision rates on hard cut-ins did not fall with data, and padding with the full σ over-brakes. Padding with ensemble disagreement brakes less often for nothing, but phantom braking is still at the acceptance limit." })]),
-    );
-    const ua = w?.closed_loop.filter((e) => e.cohort === "primary" && e.uncertainty_scale === 1).sort((a, b) => a.n_train - b.n_train).at(-1);
+    const lead = data?.exp05, saved = data?.exp06.counts.predict_safety;
     const b0 = w?.closed_loop.filter((e) => e.cohort === "boundary" && e.uncertainty_scale === 0).sort((a, b) => a.n_train - b.n_train).at(-1);
-    const stress = card.ensemble?.stress || [], find = (f, v) => stress.find((r) => r.family === f && r.variant === v);
-    const ens = { po: find("stress_partial_occlusion", "merged_k10"), poCv: find("stress_partial_occlusion", "cv"),
-      fronts: stress.length ? Math.max(...stress.filter((r) => r.variant === "merged_k10").map((r) => r.front_collision_rate)) : null };
-    strip.replaceChildren(kpis([
-      lead && [`${lead.lead.cv.filter((v) => v > 1e-9).length} / ${lead.lead.cv.length}`, "cut-ins where CV brakes earlier", ENTITY_COLORS.cv],
-      w && [`−${gain}%`, "4 s forecast error vs CV (1M windows)", ENTITY_COLORS.nn_waymo],
-      b0 && [pct(b0.collision_rate.mean), "hard cut-ins still collide (CV: 20%)", "#c9302c"],
-      ens.po && [pct(ens.po.phantom_or_brake_rate), t("phantom brakes beside a half-hidden car, final NN-UA (CV {cv})", { cv: pct(ens.poCv.phantom_or_brake_rate) }), ENTITY_COLORS.ensemble],
-      ens.fronts != null && [pct(ens.fronts), "front collisions in the three LiDAR stress tests (final NN-UA)", ENTITY_COLORS.ensemble],
-      !ens.po && ua && [pct(ua.false_brake_rate_on_benign.mean), "NN-UA false braking on benign runs", "#e08a2c"],
-    ].filter(Boolean)));
-    next.replaceChildren(element("h3", { text: "Next steps" }), element("ul", { className: "sc-steps" }, [
-      element("li", { text: "Calibrate σ on held-out data so ±1σ covers about 68% of errors." }),
-      element("li", { text: "Sweep the σ scale k and TTC threshold together to pick a braking operating point." }),
-      element("li", { text: "Cut the remaining phantom braking (55%) beside half-hidden cars and the rear-end risk after occluded cut-ins." }),
-    ]));
-    limits.replaceChildren(element("h3", { text: "Limits" }), element("p", { text: t("Controlled synthetic grids and a handful of replayed Waymo clips, not naturalistic crash rates. Seed spread is not traffic uncertainty. Overlapping windows: N is not the number of independent scenes.{extra}", {
-      extra: cvTrade?.length ? " " + t("Earlier thresholds also raise CV false braking to {fb}.", { fb: pct(Math.max(...cvTrade.map((r) => r.false_brake_rate))) }) : "",
-    }) }));
-  }).catch((error) => items.replaceChildren(failed(error)));
+    const item = (value, color, head, text) => element("article", { style: `--series:${color}` }, [
+      element("strong", { className: "sc-final-value", text: value }), element("h3", { text: head }), element("p", { text }),
+    ]);
+    cards.replaceChildren(
+      item(lead ? `≈ ${fmt(lead.median_when_earlier.cv, 1)} s` : "—", ENTITY_COLORS.cv, "Prediction buys time",
+        t("CV brakes about 1 s earlier when it helps and avoids {n} of 252 cut-ins that Reactive cannot.", { n: saved ?? "—" })),
+      item(gain != null ? `−${gain}%` : "—", ENTITY_COLORS.ensemble, "Real data, better forecasts",
+        "4 s error vs CV with 1M Waymo windows; the final ensemble stays accurate on LiDAR tracks too."),
+      item(b0 ? pct(b0.collision_rate.mean) : "—", "#c9302c", "Better forecasts ≠ fewer crashes",
+        "Hard cut-ins still collide as often as with CV: the car must brake before the cutter moves."),
+    );
+    limits.replaceChildren(element("b", { text: "Limits" }), " ",
+      element("span", { text: "Simulated scenarios and a few replayed Waymo clips, not real-world crash rates." }));
+  }).catch((error) => cards.replaceChildren(failed(error)));
   return root;
 }
