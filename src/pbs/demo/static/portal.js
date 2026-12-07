@@ -32,7 +32,7 @@ const slides = [
   { key: "test-sets", chapter: "Closed loop", custom: testsetSlide, title: "Better forecast, safer car?", subtitle: "Closed-loop test suites" },
   { key: "extensions", chapter: "Extensions", custom: extensionsSlide, title: "LiDAR and the car behind", subtitle: "Perception through occlusion · rear-end risk" },
   { key: "lidar-nn", chapter: "Extensions", custom: lidarNNSlide, title: "LiDAR into the predictor", subtitle: "The final ensemble on LiDAR tracks" },
-  { key: "conclusion", chapter: "Wrap-up", custom: conclusionSlide, title: "What we learned", subtitle: "Results, limits, next steps" },
+  { key: "conclusion", chapter: "Wrap-up", custom: conclusionSlide, title: "What we learned", subtitle: "Three takeaways" },
 ];
 const highlights = [
   ["exp06", "Synthetic Cut-in", "Frame-by-frame comparison"],

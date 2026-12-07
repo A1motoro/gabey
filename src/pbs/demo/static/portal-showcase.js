@@ -943,50 +943,29 @@ export function lidarNNSlide() {
   return element("div", { className: "sc-lidar" }, [live, side]);
 }
 
-/* ================= 13 · Conclusions ================= */
+/* ================= 14 · Conclusions ================= */
 export function conclusionSlide() {
-  const items = element("ol", { className: "sc-takeaways" });
-  const limits = element("div", { className: "panel sc-limits" });
-  const strip = element("div", { className: "sc-conclusion-kpis" });
-  const next = element("div", { className: "panel sc-next" });
-  const root = element("div", { className: "sc-conclusion" }, [element("div", { className: "sc-stack-col" }, [items, strip]), element("div", { className: "sc-stack-col" }, [limits, next])]);
+  const cards = element("div", { className: "sc-final" });
+  const limits = element("p", { className: "sc-final-limits" });
+  const root = element("div", { className: "sc-conclusion-v2" }, [cards, limits]);
   Promise.all([modelCard(), showcaseData().catch(() => null)]).then(([card, data]) => {
-    const w = card.waymo, fx = card.fixtures;
-    const top = w?.scaling.at(-1);
+    const w = card.waymo, top = w?.scaling.at(-1);
     const gain = w ? Math.round((1 - top.val_ade_4s.mean / card.baselines.cv_ade_4s) * 100) : null;
-    const lead = data?.exp05;
-    const cvTrade = data?.exp02.tradeoff.filter((r) => r.system === "cv");
-    items.replaceChildren(
-      element("li", {}, [element("strong", { text: "Prediction buys braking time." }), element("span", { text: lead
-        ? t("CV brakes earlier in {n} cut-ins (median {lead} s when earlier) and avoids contact where Reactive cannot.", { n: lead.lead.cv.filter((v) => v > 1e-9).length, lead: fmt(lead.median_when_earlier.cv, 1) })
-        : t("CV and the trained model react while the car is still changing lanes.") })]),
-      element("li", {}, [element("strong", { text: "Real data makes a better forecaster." }), element("span", { text: w
-        ? t("1M Waymo windows bring 4 s ADE to {ade} m, {gain}% below CV. The final ten-network ensemble, trained on Waymo and LiDAR together, keeps {e} m on Waymo and matches the LiDAR network on LiDAR tracks ({l} m at 2 s).", {
-          ade: fmt(top.val_ade_4s.mean, 2), gain, e: fmt(card.ensemble?.open_loop.waymo.ade_4s, 2), l: fmt(card.ensemble?.open_loop.lidar.ade_2s, 2) })
-        : "" })]),
-      element("li", {}, [element("strong", { text: "A better forecast is not yet a safer car." }), element("span", { text: "Collision rates on hard cut-ins did not fall with data, and padding with the full σ over-brakes. Padding with ensemble disagreement brakes less often for nothing, but phantom braking is still at the acceptance limit." })]),
-    );
-    const ua = w?.closed_loop.filter((e) => e.cohort === "primary" && e.uncertainty_scale === 1).sort((a, b) => a.n_train - b.n_train).at(-1);
+    const lead = data?.exp05, saved = data?.exp06.counts.predict_safety;
     const b0 = w?.closed_loop.filter((e) => e.cohort === "boundary" && e.uncertainty_scale === 0).sort((a, b) => a.n_train - b.n_train).at(-1);
-    const stress = card.ensemble?.stress || [], find = (f, v) => stress.find((r) => r.family === f && r.variant === v);
-    const ens = { po: find("stress_partial_occlusion", "merged_k10"), poCv: find("stress_partial_occlusion", "cv"),
-      fronts: stress.length ? Math.max(...stress.filter((r) => r.variant === "merged_k10").map((r) => r.front_collision_rate)) : null };
-    strip.replaceChildren(kpis([
-      lead && [`${lead.lead.cv.filter((v) => v > 1e-9).length} / ${lead.lead.cv.length}`, "cut-ins where CV brakes earlier", ENTITY_COLORS.cv],
-      w && [`−${gain}%`, "4 s forecast error vs CV (1M windows)", ENTITY_COLORS.nn_waymo],
-      b0 && [pct(b0.collision_rate.mean), "hard cut-ins still collide (CV: 20%)", "#c9302c"],
-      ens.po && [pct(ens.po.phantom_or_brake_rate), t("phantom brakes beside a half-hidden car, final NN-UA (CV {cv})", { cv: pct(ens.poCv.phantom_or_brake_rate) }), ENTITY_COLORS.ensemble],
-      ens.fronts != null && [pct(ens.fronts), "front collisions in the three LiDAR stress tests (final NN-UA)", ENTITY_COLORS.ensemble],
-      !ens.po && ua && [pct(ua.false_brake_rate_on_benign.mean), "NN-UA false braking on benign runs", "#e08a2c"],
-    ].filter(Boolean)));
-    next.replaceChildren(element("h3", { text: "Next steps" }), element("ul", { className: "sc-steps" }, [
-      element("li", { text: "Calibrate σ on held-out data so ±1σ covers about 68% of errors." }),
-      element("li", { text: "Sweep the σ scale k and TTC threshold together to pick a braking operating point." }),
-      element("li", { text: "Cut the remaining phantom braking (55%) beside half-hidden cars and the rear-end risk after occluded cut-ins." }),
-    ]));
-    limits.replaceChildren(element("h3", { text: "Limits" }), element("p", { text: t("Controlled synthetic grids and a handful of replayed Waymo clips, not naturalistic crash rates. Seed spread is not traffic uncertainty. Overlapping windows: N is not the number of independent scenes.{extra}", {
-      extra: cvTrade?.length ? " " + t("Earlier thresholds also raise CV false braking to {fb}.", { fb: pct(Math.max(...cvTrade.map((r) => r.false_brake_rate))) }) : "",
-    }) }));
-  }).catch((error) => items.replaceChildren(failed(error)));
+    const item = (value, color, head, text) => element("article", { style: `--series:${color}` }, [
+      element("strong", { className: "sc-final-value", text: value }), element("h3", { text: head }), element("p", { text }),
+    ]);
+    cards.replaceChildren(
+      item(lead ? `≈ ${fmt(lead.median_when_earlier.cv, 1)} s` : "—", ENTITY_COLORS.cv, "Prediction buys time",
+        t("CV brakes about 1 s earlier when it helps and avoids {n} of 252 cut-ins that Reactive cannot.", { n: saved ?? "—" })),
+      item(gain != null ? `−${gain}%` : "—", ENTITY_COLORS.ensemble, "Real data, better forecasts",
+        "4 s error vs CV with 1M Waymo windows; the final ensemble stays accurate on LiDAR tracks too."),
+      item(b0 ? pct(b0.collision_rate.mean) : "—", "#c9302c", "Better forecasts ≠ fewer crashes",
+        "Hard cut-ins still collide as often as with CV: the car must brake before the cutter moves."),
+    );
+    limits.replaceChildren(element("b", { text: "Limits" }), " ",
+      element("span", { text: "Simulated scenarios and a few replayed Waymo clips, not real-world crash rates." }));
+  }).catch((error) => cards.replaceChildren(failed(error)));
   return root;
 }

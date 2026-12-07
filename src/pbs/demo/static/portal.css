@@ -715,3 +715,14 @@ body.showcase {
 .showcase .sc-scaling > .sc-stack-col:last-child .plot { height: clamp(8rem, 19vh, 17rem); }
 .showcase .sc-scaling > .sc-stack-col:first-child .plot { height: clamp(14rem, 50vh, 44rem); }
 .sc-scaling .sc-runs td, .sc-scaling .sc-runs th { padding: .2rem .35rem; }
+
+/* 14 conclusion, concise version */
+.sc-conclusion-v2 { display: flex; flex-direction: column; justify-content: center; gap: 2.2rem; height: 100%; }
+.sc-final { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.4rem; }
+.sc-final article { background: #fff; border: 1px solid var(--border); border-top: 6px solid var(--series); border-radius: 14px; padding: 1.6rem 1.6rem 1.8rem; display: flex; flex-direction: column; gap: .7rem; }
+.sc-final-value { font-size: 3.6rem; font-weight: 780; letter-spacing: -.03em; line-height: 1; color: var(--series); font-variant-numeric: tabular-nums; }
+.sc-final h3 { font-size: 1.55rem; line-height: 1.2; }
+.sc-final p { font-size: 1.1rem; line-height: 1.45; color: var(--muted); }
+.sc-final-limits { margin: 0; font-size: 1.05rem; color: var(--muted); border-top: 1px solid var(--border); padding-top: 1rem; }
+.sc-final-limits b { color: var(--ink); margin-right: .3rem; }
+@media (max-width: 1000px), (max-aspect-ratio: 1/1) { .sc-final { grid-template-columns: 1fr; } }

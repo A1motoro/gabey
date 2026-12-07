@@ -786,6 +786,14 @@ NN-UA · LiDAR (single)|NN-UA · LiDAR（单模型）
 NN Ensemble|NN 集成
 NN Ensemble-UA|NN 集成-UA
 front + rear|前 + 后
+Prediction buys time|预测能争取时间
+CV brakes about 1 s earlier when it helps and avoids {n} of 252 cut-ins that Reactive cannot.|CV 在有用时约提前 1 s 制动，在 252 个切入中避免了 {n} 个 Reactive 无法避免的碰撞。
+Real data, better forecasts|真实数据，更好的预测
+4 s error vs CV with 1M Waymo windows; the final ensemble stays accurate on LiDAR tracks too.|用 1M 个 Waymo 窗口训练，4 s 误差相对 CV 的降幅；最终集成在 LiDAR 轨迹上同样准确。
+Better forecasts ≠ fewer crashes|预测更准 ≠ 碰撞更少
+Hard cut-ins still collide as often as with CV: the car must brake before the cutter moves.|困难切入的碰撞率仍与 CV 相同：车辆必须在对方开始变道前就制动。
+Simulated scenarios and a few replayed Waymo clips, not real-world crash rates.|结论来自仿真场景和少量回放的 Waymo 片段，并非真实世界的事故率。
+Three takeaways|三点结论
 `.trim().split("\n").map((entry) => entry.split("|")));
 
 export function t(message, values = {}) {
