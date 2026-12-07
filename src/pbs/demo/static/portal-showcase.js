@@ -943,11 +943,103 @@ export function lidarNNSlide() {
   return element("div", { className: "sc-lidar" }, [live, side]);
 }
 
+/* ================= 14 · Closing traffic animation ================= */
+// A looping four-lane highway: traffic flows past, and every few seconds a car cuts in front of
+// the ego. Its CV forecast (blue, dotted) runs straight on; the ensemble forecast (violet, with σ)
+// bends into the ego lane and the ego brakes early. Purely illustrative, no simulator data.
+function trafficCanvas() {
+  const canvas = element("canvas", { className: "sc-traffic", "aria-label": t("Animated highway: a car cuts in and the ego brakes on the network's forecast") });
+  const LANE = 3.5, Y = [-5.25, -1.75, 1.75, 5.25], EGO_LANE = 1, CYCLE = 9, CRUISE = 24;
+  const COLORS = ["#8a96a2", "#a8b3bd", "#6f7d89", "#9aa6b0", "#7f8c97", "#b5bec6"];
+  const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+  const ego = { x: 0, v: CRUISE };
+  let cars = [], cutter = null, clock = CYCLE - 0.6, last = null, cycle = -1;
+  const spawn = (x) => {
+    const lane = [0, 2, 3][Math.floor(Math.random() * 3)];
+    if (cars.some((c) => c.lane === lane && Math.abs(c.x - x) < 14)) return;
+    cars.push({ lane, x, y: Y[lane], v: rand(20, 30), color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+  };
+  for (let x = -40; x < 90; x += 9) spawn(x + rand(-3, 3));
+  const smooth = (m) => { m = Math.min(1, Math.max(0, m)); return m * m * (3 - 2 * m); };
+  function step(dt) {
+    clock += dt;
+    if (Math.floor(clock / CYCLE) !== cycle) { // a new cut-in starts in the lane to the left of the ego
+      cycle = Math.floor(clock / CYCLE);
+      cars = cars.filter((c) => !(c.lane === 2 && Math.abs(c.x - ego.x - 16) < 14));
+      cutter = { lane: 2, x: ego.x + 15, y: Y[2], v: CRUISE - 3, color: "#c7ccd1", start: clock };
+    }
+    // Ego: cruise, brake hard once the forecast says the car will be in our lane, then recover.
+    const tc = cutter ? clock - cutter.start : 99;
+    const a = tc > 1.3 && tc < 2.9 ? -4.5 : ego.v < CRUISE ? 1.8 : 0;
+    ego.v = Math.min(CRUISE, ego.v + a * dt); ego.x += ego.v * dt; ego.braking = a < 0 ? "hard" : "off";
+    for (const c of cars) c.x += c.v * dt;
+    cars = cars.filter((c) => c.x - ego.x > -45 && c.x - ego.x < 100);
+    if (Math.random() < dt * 1.6) spawn(Math.random() < .5 ? ego.x + rand(85, 95) : ego.x - rand(38, 42));
+    if (cutter) {
+      cutter.x += cutter.v * dt;
+      const m = smooth((tc - 0.8) / 2.6);
+      cutter.y = Y[2] + (Y[EGO_LANE] - Y[2]) * m;
+      cutter.heading = Math.atan2((Y[EGO_LANE] - Y[2]) * (smooth((tc - 0.75) / 2.6) - smooth((tc - 0.85) / 2.6)), cutter.v * 0.1);
+      if (tc > 3.4 && cutter.v < ego.v + 3) cutter.v += 1.5 * dt;
+      if (cutter.x - ego.x > 110) cutter = null;
+    }
+  }
+  function draw() {
+    const [c, w, h] = context(canvas); if (!w || !h) return;
+    const s = Math.min(w / 72, h / 16);
+    const v = view(w, h, ego.x + (w * 0.22) / s, 0, s);
+    road(c, v, { lines: [-7, -3.5, 0, 3.5, 7].map((y) => [[v.cx - 400, y], [v.cx + 400, y]]), lane: LANE, mapped: false });
+    for (const o of cars) car(c, v, o.x, o.y, 0, { color: o.color, brake: o.lane === EGO_LANE ? "off" : "off" });
+    if (cutter) {
+      const tc = clock - cutter.start;
+      if (tc > 0.9 && tc < 3.6) {
+        const lat = (cutter.y - Y[2]) / (Y[EGO_LANE] - Y[2]);
+        const vy = (Y[EGO_LANE] - Y[2]) * (smooth((tc - 0.75) / 2.6) - smooth((tc - 0.85) / 2.6)) / 0.1;
+        const cv = Array.from({ length: 20 }, (_, k) => [cutter.x + cutter.v * (k + 1) * 0.1, cutter.y + vy * (k + 1) * 0.1]);
+        forecast(c, v, [cutter.x, cutter.y], cv, ROAD_COLORS.cv, { dash: [2, 6], width: 2.6, alpha: .9 });
+        const nn = Array.from({ length: 20 }, (_, k) => {
+          const m = smooth((tc + (k + 1) * 0.1 - 0.8) / 2.6);
+          return [cutter.x + cutter.v * (k + 1) * 0.1, Y[2] + (Y[EGO_LANE] - Y[2]) * Math.max(m, lat)];
+        });
+        for (const k of [4, 9, 14, 19]) sigma(c, v, nn[k], [0.35 + k * 0.05, 0.18 + k * 0.03], 0, ROAD_COLORS.ensemble);
+        forecast(c, v, [cutter.x, cutter.y], nn, ROAD_COLORS.ensemble, { width: 3.4, dot: 4 });
+        const [px, py] = v.p(...nn[19]);
+        c.font = "650 15px Inter, system-ui, sans-serif";
+        const tag = (text, x, y, color, dy) => {
+          const fits = x + 12 + c.measureText(text).width < w - 8;
+          c.textAlign = fits ? "left" : "right"; c.fillStyle = color;
+          c.fillText(text, fits ? x + 12 : x - 10, fits ? y + 5 : y + dy);
+        };
+        tag(t("NN ensemble"), px, py, ROAD_COLORS.ensemble, -14);
+        const [qx, qy] = v.p(...cv[19]);
+        tag("CV", qx, qy, ROAD_COLORS.cv, 20);
+      }
+      car(c, v, cutter.x, cutter.y, cutter.heading || 0, { color: cutter.color, label: t("Cut-in") });
+    }
+    car(c, v, ego.x, Y[EGO_LANE], 0, { color: "#2f6f9c", label: t("Ego"), brake: ego.braking, halo: ego.braking === "hard" ? "rgba(255,60,60,.55)" : null });
+    // Speed readout, bottom right.
+    const text = `${t("Ego")} ${fmt(ego.v * 3.6, 0)} km/h${ego.braking === "hard" ? " · " + t("braking") : ""}`;
+    c.font = "650 15px Inter, system-ui, sans-serif"; c.textAlign = "right";
+    const tw = c.measureText(text).width;
+    c.fillStyle = "rgba(11,16,19,.75)"; c.beginPath(); c.roundRect(w - tw - 30, h - 38, tw + 20, 28, 8); c.fill();
+    c.fillStyle = ego.braking === "hard" ? "#ff8a80" : "rgba(220,228,235,.9)"; c.fillText(text, w - 20, h - 19);
+  }
+  const frame = (stamp) => {
+    if (!canvas.isConnected) { if (last !== null) return; requestAnimationFrame(frame); return; }
+    if (last != null) step(Math.min(0.05, (stamp - last) / 1000));
+    last = stamp;
+    draw();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  return canvas;
+}
+
 /* ================= 14 · Conclusions ================= */
 export function conclusionSlide() {
   const cards = element("div", { className: "sc-final" });
   const limits = element("p", { className: "sc-final-limits" });
-  const root = element("div", { className: "sc-conclusion-v2" }, [cards, limits]);
+  const root = element("div", { className: "sc-conclusion-v2" }, [trafficCanvas(), cards, limits]);
   Promise.all([modelCard(), showcaseData().catch(() => null)]).then(([card, data]) => {
     const w = card.waymo, top = w?.scaling.at(-1);
     const gain = w ? Math.round((1 - top.val_ade_4s.mean / card.baselines.cv_ade_4s) * 100) : null;

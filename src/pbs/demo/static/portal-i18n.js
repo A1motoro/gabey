@@ -794,6 +794,9 @@ Better forecasts ≠ fewer crashes|预测更准 ≠ 碰撞更少
 Hard cut-ins still collide as often as with CV: the car must brake before the cutter moves.|困难切入的碰撞率仍与 CV 相同：车辆必须在对方开始变道前就制动。
 Simulated scenarios and a few replayed Waymo clips, not real-world crash rates.|结论来自仿真场景和少量回放的 Waymo 片段，并非真实世界的事故率。
 Three takeaways|三点结论
+Animated highway: a car cuts in and the ego brakes on the network's forecast|高速公路动画：有车切入，自车依据网络预测提前制动
+NN ensemble|NN 集成
+braking|制动中
 `.trim().split("\n").map((entry) => entry.split("|")));
 
 export function t(message, values = {}) {

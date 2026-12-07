@@ -726,3 +726,5 @@ body.showcase {
 .sc-final-limits { margin: 0; font-size: 1.05rem; color: var(--muted); border-top: 1px solid var(--border); padding-top: 1rem; }
 .sc-final-limits b { color: var(--ink); margin-right: .3rem; }
 @media (max-width: 1000px), (max-aspect-ratio: 1/1) { .sc-final { grid-template-columns: 1fr; } }
+.sc-conclusion-v2 { justify-content: flex-start; gap: 1.3rem; }
+.sc-traffic { display: block; width: 100%; height: clamp(10rem, 33vh, 26rem); border-radius: 14px; box-shadow: 0 8px 24px #0000001f; }
