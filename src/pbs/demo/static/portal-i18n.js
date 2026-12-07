@@ -797,6 +797,8 @@ Three takeaways|三点结论
 Animated highway: a car cuts in and the ego brakes on the network's forecast|高速公路动画：有车切入，自车依据网络预测提前制动
 NN ensemble|NN 集成
 braking|制动中
+Animated highway with a forecast for every car|高速公路动画：每辆车都有自己的预测轨迹
+A forecast for every car · σ grows when a car changes lanes|每辆车都有预测 · 变道时 σ 变大
 `.trim().split("\n").map((entry) => entry.split("|")));
 
 export function t(message, values = {}) {

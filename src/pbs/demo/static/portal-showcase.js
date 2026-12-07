@@ -944,114 +944,92 @@ export function lidarNNSlide() {
 }
 
 /* ================= 14 · Closing traffic animation ================= */
-// A looping four-lane highway: traffic flows past, and every few seconds a car cuts in front of
-// the ego. Its CV forecast (blue, dotted) runs straight on; the ensemble forecast (violet, with σ)
-// bends into the ego lane and the ego brakes early. Purely illustrative, no simulator data.
+// Decorative only: a busy four-lane highway where cars keep changing lanes and every car shows
+// its own short forecast (a curve with σ ellipses) that bends before it moves. No braking logic;
+// cars follow each other (IDM) and only change lanes into a free gap, so none overlap.
 function trafficCanvas() {
-  const canvas = element("canvas", { className: "sc-traffic", "aria-label": t("Animated highway: a car cuts in and the ego brakes on the network's forecast") });
-  const LANE = 3.5, Y = [-5.25, -1.75, 1.75, 5.25], EGO_LANE = 1, CYCLE = 9, CRUISE = 24;
-  const COLORS = ["#8a96a2", "#a8b3bd", "#6f7d89", "#9aa6b0", "#7f8c97", "#b5bec6"];
+  const canvas = element("canvas", { className: "sc-traffic", "aria-label": t("Animated highway with a forecast for every car") });
+  const Y = [-5.25, -1.75, 1.75, 5.25], LEN = 4.8, LANE_W = 2.4;
+  const BODY = ["#8a96a2", "#b5bec6", "#6f7d89", "#c9b48a", "#8e7f9c", "#7d9a8f", "#a68478", "#9aa6b0"];
+  const ACCENT = ["#e08cf5", "#2fd3a8", "#4f95ff", "#f0b23c", "#ff7eb6", "#7be0ff"];
   const rand = (lo, hi) => lo + Math.random() * (hi - lo);
-  const ego = { x: 0, v: CRUISE };
-  let cars = [], cutter = null, clock = CYCLE - 0.6, last = null, cycle = -1;
-  const spawn = (x) => {
-    const lane = [0, 2, 3][Math.floor(Math.random() * 3)];
-    if (cars.some((c) => c.lane === lane && Math.abs(c.x - x) < 14)) return;
-    if (cutter && lanesOf(cutter).includes(lane) && Math.abs(cutter.x - x) < 14) return;
-    const v0 = rand(21, 29);
-    cars.push({ lane, x, y: Y[lane], v: v0, v0, color: COLORS[Math.floor(Math.random() * COLORS.length)] });
+  const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+  const smooth = (m) => { m = Math.min(1, Math.max(0, m)); return m * m * (3 - 2 * m); };
+  let clock = 0, last = null;
+  const ego = { x: 0, y: Y[1], lane: 1, v: 25, v0: 25, color: "#2f6f9c", accent: "#e08cf5", ego: true };
+  let cars = [ego];
+  const lanesOf = (o) => Y.map((y, i) => (Math.abs(o.y - y) < LANE_W ? i : -1)).filter((i) => i >= 0);
+  const yAt = (o, time) => {
+    if (o.change == null) return Y[o.lane];
+    const { from, to, t0, dur } = o.change;
+    return Y[from] + (Y[to] - Y[from]) * smooth((time - t0) / dur);
   };
-  for (let x = -40; x < 90; x += 9) spawn(x + rand(-3, 3));
-  const LEN = 4.8;
-  const lanesOf = (o) => Y.map((y, i) => (Math.abs(o.y - y) < 2.4 ? i : -1)).filter((i) => i >= 0);
-  // Intelligent-driver-model following: every car keeps a gap to whatever is ahead in its lane
-  // (including the cut-in car while it straddles two lanes), so nobody drives through anybody.
-  function follow(dt) {
-    const movers = [...cars, ...(cutter ? [cutter] : [])];
-    for (const o of movers) {
+  const free = (lane, x, ahead, behind, except) => cars.every((q) => q === except
+    || !(lanesOf(q).includes(lane) || (q.change && (q.change.to === lane || q.change.from === lane)))
+    || q.x > x + ahead || q.x < x - behind);
+  const spawn = (x) => {
+    const lane = Math.floor(Math.random() * 4);
+    if (!free(lane, x, 14, 14)) return;
+    const v0 = rand(16, 34);
+    cars.push({ x, y: Y[lane], lane, v: v0, v0, color: pick(BODY), accent: pick(ACCENT) });
+  };
+  for (let x = -40; x < 110; x += 7) spawn(x + rand(-2, 2));
+  function step(dt) {
+    clock += dt;
+    // Lane changes: decide 0.7 s ahead (the forecast bends first), move over 2.2–3.2 s.
+    for (const o of cars) {
+      if (o.change && clock > o.change.t0 + o.change.dur) { o.lane = o.change.to; o.change = null; }
+      if (o.change || Math.random() > dt * (o.ego ? 0.18 : 0.5)) continue;
+      const to = o.lane + pick([-1, 1]);
+      if (to < 0 || to > 3 || !free(to, o.x, 12 + Math.max(0, o.v - 18), 12, o)) continue;
+      o.change = { from: o.lane, to, t0: clock + 0.7, dur: rand(2.2, 3.2) };
+    }
+    for (const o of cars) o.y = yAt(o, clock);
+    // Car following on everything that shares a lane, with a hard no-overlap guard.
+    const order = [...cars].sort((p, q) => q.x - p.x);
+    for (const o of order) {
       let lead = null;
-      for (const q of [...movers, { x: ego.x, v: ego.v, y: Y[EGO_LANE] }]) {
+      for (const q of cars) {
         if (q === o || q.x <= o.x || !lanesOf(q).some((l) => lanesOf(o).includes(l))) continue;
         if (!lead || q.x < lead.x) lead = q;
       }
-      const v0 = o.v0 ?? o.v, aMax = 2.0, b = 3.0;
-      let a = aMax * (1 - (o.v / v0) ** 4);
+      let a = 2 * (1 - (o.v / o.v0) ** 4);
       if (lead) {
         const gap = Math.max(0.1, lead.x - o.x - LEN), dv = o.v - lead.v;
-        const want = 2 + o.v * 1.1 + (o.v * dv) / (2 * Math.sqrt(aMax * b));
-        a = aMax * (1 - (o.v / v0) ** 4 - (Math.max(0, want) / gap) ** 2);
+        const want = 2.5 + o.v * 1.1 + (o.v * dv) / (2 * Math.sqrt(6));
+        a = 2 * (1 - (o.v / o.v0) ** 4 - (Math.max(0, want) / gap) ** 2);
       }
-      o.v = Math.max(0, o.v + Math.max(-8, a) * dt);
+      o.v = Math.max(5, o.v + Math.max(-8, a) * dt);
       o.x += o.v * dt;
-      if (lead) o.x = Math.min(o.x, lead.x - LEN - 0.6); // hard guard: never overlap
+      if (lead) o.x = Math.min(o.x, lead.x - LEN - 0.6);
     }
+    cars = cars.filter((o) => o.ego || (o.x - ego.x > -50 && o.x - ego.x < 115));
+    if (cars.length < 22 && Math.random() < dt * 3) spawn(Math.random() < .55 ? ego.x + rand(95, 110) : ego.x - rand(40, 48));
   }
-  const smooth = (m) => { m = Math.min(1, Math.max(0, m)); return m * m * (3 - 2 * m); };
-  function step(dt) {
-    clock += dt;
-    if (Math.floor(clock / CYCLE) !== cycle) { // a new cut-in starts in the lane to the left of the ego
-      cycle = Math.floor(clock / CYCLE);
-      cars = cars.filter((c) => !(c.lane === 2 && Math.abs(c.x - ego.x - 16) < 14));
-      cutter = { lane: 2, x: ego.x + 15, y: Y[2], v: CRUISE - 3, v0: CRUISE - 3, color: "#c7ccd1", start: clock };
-    }
-    // Ego: cruise, brake hard once the forecast says the car will be in our lane, then recover.
-    const tc = cutter ? clock - cutter.start : 99;
-    const a = tc > 1.3 && tc < 2.9 ? -4.5 : ego.v < CRUISE ? 1.8 : 0;
-    ego.v = Math.min(CRUISE, ego.v + a * dt); ego.x += ego.v * dt; ego.braking = a < 0 ? "hard" : "off";
-    if (cutter && lanesOf(cutter).includes(EGO_LANE) && cutter.x > ego.x) {
-      const room = cutter.x - LEN - 0.6;
-      if (ego.x > room) { ego.x = room; ego.v = Math.min(ego.v, cutter.v); }
-    }
-    follow(dt);
-    cars = cars.filter((c) => c.x - ego.x > -45 && c.x - ego.x < 100);
-    if (Math.random() < dt * 1.6) spawn(Math.random() < .5 ? ego.x + rand(85, 95) : ego.x - rand(38, 42));
-    if (cutter) {
-      const m = smooth((tc - 0.8) / 2.6);
-      cutter.y = Y[2] + (Y[EGO_LANE] - Y[2]) * m;
-      cutter.heading = Math.atan2((Y[EGO_LANE] - Y[2]) * (smooth((tc - 0.75) / 2.6) - smooth((tc - 0.85) / 2.6)), cutter.v * 0.1);
-      if (tc > 3.4) cutter.v0 = Math.max(cutter.v0, ego.v + 3);
-      if (cutter.x - ego.x > 110) cutter = null;
-    }
+  function plan(o) {
+    return Array.from({ length: 15 }, (_, k) => {
+      const time = clock + (k + 1) * 0.1;
+      return [o.x + o.v * (k + 1) * 0.1, yAt(o, time)];
+    });
   }
   function draw() {
     const [c, w, h] = context(canvas); if (!w || !h) return;
-    const s = Math.min(w / 72, h / 16);
-    const v = view(w, h, ego.x + (w * 0.22) / s, 0, s);
-    road(c, v, { lines: [-7, -3.5, 0, 3.5, 7].map((y) => [[v.cx - 400, y], [v.cx + 400, y]]), lane: LANE, mapped: false });
-    for (const o of cars) car(c, v, o.x, o.y, 0, { color: o.color, brake: o.lane === EGO_LANE ? "off" : "off" });
-    if (cutter) {
-      const tc = clock - cutter.start;
-      if (tc > 0.9 && tc < 3.6) {
-        const lat = (cutter.y - Y[2]) / (Y[EGO_LANE] - Y[2]);
-        const vy = (Y[EGO_LANE] - Y[2]) * (smooth((tc - 0.75) / 2.6) - smooth((tc - 0.85) / 2.6)) / 0.1;
-        const cv = Array.from({ length: 20 }, (_, k) => [cutter.x + cutter.v * (k + 1) * 0.1, cutter.y + vy * (k + 1) * 0.1]);
-        forecast(c, v, [cutter.x, cutter.y], cv, ROAD_COLORS.cv, { dash: [2, 6], width: 2.6, alpha: .9 });
-        const nn = Array.from({ length: 20 }, (_, k) => {
-          const m = smooth((tc + (k + 1) * 0.1 - 0.8) / 2.6);
-          return [cutter.x + cutter.v * (k + 1) * 0.1, Y[2] + (Y[EGO_LANE] - Y[2]) * Math.max(m, lat)];
-        });
-        for (const k of [4, 9, 14, 19]) sigma(c, v, nn[k], [0.35 + k * 0.05, 0.18 + k * 0.03], 0, ROAD_COLORS.ensemble);
-        forecast(c, v, [cutter.x, cutter.y], nn, ROAD_COLORS.ensemble, { width: 3.4, dot: 4 });
-        const [px, py] = v.p(...nn[19]);
-        c.font = "650 15px Inter, system-ui, sans-serif";
-        const tag = (text, x, y, color, dy) => {
-          const fits = x + 12 + c.measureText(text).width < w - 8;
-          c.textAlign = fits ? "left" : "right"; c.fillStyle = color;
-          c.fillText(text, fits ? x + 12 : x - 10, fits ? y + 5 : y + dy);
-        };
-        tag(t("NN ensemble"), px, py, ROAD_COLORS.ensemble, -14);
-        const [qx, qy] = v.p(...cv[19]);
-        tag("CV", qx, qy, ROAD_COLORS.cv, 20);
-      }
-      car(c, v, cutter.x, cutter.y, cutter.heading || 0, { color: cutter.color, label: t("Cut-in") });
+    const s = Math.min(w / 78, h / 16);
+    const v = view(w, h, ego.x + (w * 0.18) / s, 0, s);
+    road(c, v, { lines: [-7, -3.5, 0, 3.5, 7].map((y) => [[v.cx - 400, y], [v.cx + 400, y]]), lane: 3.5, mapped: false });
+    for (const o of cars) {
+      const pts = plan(o), end = pts.at(-1), mid = pts[6];
+      const head = (p, q) => Math.atan2(q[1] - p[1], q[0] - p[0]);
+      c.save(); c.shadowColor = o.accent; c.shadowBlur = 10;
+      forecast(c, v, [o.x + LEN / 2, o.y], pts, o.accent, { width: o.ego ? 3.6 : 2.6, alpha: o.ego ? 1 : .9, dot: o.ego ? 4 : 3 });
+      c.restore();
+      sigma(c, v, mid, [0.4, 0.2 + (o.change ? 0.3 : 0)], head(pts[5], mid), o.accent);
+      sigma(c, v, end, [0.7, 0.3 + (o.change ? 0.55 : 0)], head(pts[13], end), o.accent);
     }
-    car(c, v, ego.x, Y[EGO_LANE], 0, { color: "#2f6f9c", label: t("Ego"), brake: ego.braking, halo: ego.braking === "hard" ? "rgba(255,60,60,.55)" : null });
-    // Speed readout, bottom right.
-    const text = `${t("Ego")} ${fmt(ego.v * 3.6, 0)} km/h${ego.braking === "hard" ? " · " + t("braking") : ""}`;
-    c.font = "650 15px Inter, system-ui, sans-serif"; c.textAlign = "right";
-    const tw = c.measureText(text).width;
-    c.fillStyle = "rgba(11,16,19,.75)"; c.beginPath(); c.roundRect(w - tw - 30, h - 38, tw + 20, 28, 8); c.fill();
-    c.fillStyle = ego.braking === "hard" ? "#ff8a80" : "rgba(220,228,235,.9)"; c.fillText(text, w - 20, h - 19);
+    for (const o of cars) {
+      const heading = o.change ? Math.atan2(yAt(o, clock + 0.05) - yAt(o, clock - 0.05), o.v * 0.1) : 0;
+      car(c, v, o.x, o.y, heading, { color: o.color, label: o.ego ? t("Ego") : null, halo: o.ego ? "rgba(224,140,245,.55)" : null });
+    }
   }
   const frame = (stamp) => {
     if (!canvas.isConnected) { if (last !== null) return; requestAnimationFrame(frame); return; }
@@ -1061,7 +1039,7 @@ function trafficCanvas() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  canvas.trafficState = () => ({ ego: { ...ego, y: Y[EGO_LANE] }, cars: cars.map((o) => ({ ...o })), cutter: cutter && { ...cutter } });
+  canvas.trafficState = () => ({ ego: { ...ego }, cars: cars.filter((o) => !o.ego).map((o) => ({ ...o })), cutter: null });
   return canvas;
 }
 
